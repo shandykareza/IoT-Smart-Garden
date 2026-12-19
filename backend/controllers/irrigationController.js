@@ -105,6 +105,112 @@ class IrrigationController {
     }
   }
 
+  async changeOwnPassword(req, res) {
+    const { current_password, new_password } = req.body || {};
+    try {
+      const user = await authService.changeOwnPassword(
+        req,
+        res,
+        current_password,
+        new_password,
+      );
+      res.json({ ok: true, user });
+    } catch (err) {
+      const status =
+        err instanceof authService.AuthError
+          ? err.status
+          : err instanceof RangeError
+            ? 400
+            : 503;
+      if (status >= 500) {
+        console.error("[AUTH] Change password failed:", err.message);
+      }
+      res.status(status).json({
+        error:
+          status >= 500
+            ? "Gagal mengganti password. Periksa koneksi database."
+            : err.message,
+      });
+    }
+  }
+
+  async listAccounts(req, res) {
+    try {
+      const data = await authService.listAccounts();
+      res.json(data);
+    } catch (err) {
+      console.error("[AUTH] List accounts failed:", err.message);
+      res.status(500).json({ error: "Gagal memuat daftar akun." });
+    }
+  }
+
+  async createAccount(req, res) {
+    try {
+      const account = await authService.createAccount(req.body || {});
+      res.status(201).json({ ok: true, account });
+    } catch (err) {
+      const status =
+        err instanceof authService.AuthError
+          ? err.status
+          : err instanceof RangeError
+            ? 400
+            : 500;
+      if (status >= 500) {
+        console.error("[AUTH] Create account failed:", err.message);
+      }
+      res.status(status).json({
+        error: status >= 500 ? "Gagal membuat akun." : err.message,
+      });
+    }
+  }
+
+  async updateAccount(req, res) {
+    try {
+      const account = await authService.updateAccount(
+        req.params.username,
+        req.body || {},
+        req.adminSession?.username,
+      );
+      res.json({ ok: true, account });
+    } catch (err) {
+      const status =
+        err instanceof authService.AuthError
+          ? err.status
+          : err instanceof RangeError
+            ? 400
+            : 500;
+      if (status >= 500) {
+        console.error("[AUTH] Update account failed:", err.message);
+      }
+      res.status(status).json({
+        error: status >= 500 ? "Gagal memperbarui akun." : err.message,
+      });
+    }
+  }
+
+  async deleteAccount(req, res) {
+    try {
+      const result = await authService.deleteAccount(
+        req.params.username,
+        req.adminSession?.username,
+      );
+      res.json({ ok: true, ...result });
+    } catch (err) {
+      const status =
+        err instanceof authService.AuthError
+          ? err.status
+          : err instanceof RangeError
+            ? 400
+            : 500;
+      if (status >= 500) {
+        console.error("[AUTH] Delete account failed:", err.message);
+      }
+      res.status(status).json({
+        error: status >= 500 ? "Gagal menghapus akun." : err.message,
+      });
+    }
+  }
+
   async getStatus(req, res) {
     let dbConnected = false;
     let config = null;
@@ -139,6 +245,7 @@ class IrrigationController {
       stats,
       telegram: telegramSummary,
       authenticated: Boolean(req.adminSession),
+      user: req.adminSession || null,
       server_time: new Date().toISOString(),
     });
   }
@@ -576,10 +683,18 @@ class IrrigationController {
   async getDatabaseStatus(req, res) {
     try {
       const table = String(req.query.table || "irrigation_events");
-      if (table === "telegram_users" && !req.adminSession)
-        return res
-          .status(401)
-          .json({ error: "Masuk untuk melihat pengguna Telegram." });
+      if (table === "telegram_users") {
+        if (!req.adminSession) {
+          return res.status(401).json({
+            error: "Masuk sebagai Superadmin untuk melihat pengguna Telegram.",
+          });
+        }
+        if (req.adminSession.role !== "superadmin") {
+          return res.status(403).json({
+            error: "Akses ditolak. Tabel pengguna Telegram khusus Superadmin.",
+          });
+        }
+      }
       const monitor = await irrigationService.getDatabaseMonitor(table);
       res.json(monitor);
     } catch (err) {

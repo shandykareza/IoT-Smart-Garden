@@ -10,6 +10,9 @@ router.get("/auth/me", authService.readSession, (req, res) =>
 );
 router.post("/auth/login", (req, res) => controller.login(req, res));
 router.post("/auth/logout", (req, res) => controller.logout(req, res));
+router.put("/auth/password", authService.requireAuth, (req, res) =>
+  controller.changeOwnPassword(req, res),
+);
 
 // Public monitoring & device ingest
 router.get("/status", authService.readSession, (req, res) =>
@@ -34,12 +37,28 @@ router.post("/telegram/webhook", (req, res) =>
   controller.handleTelegramWebhook(req, res),
 );
 
-// Superadmin protected controls & multi-user Telegram management
-router.put("/config", authService.requireSuperadmin, (req, res) =>
+// Operator & Superadmin protected device controls
+router.put("/config", authService.requireOperator, (req, res) =>
   controller.updateConfig(req, res),
 );
-router.post("/control", authService.requireSuperadmin, (req, res) =>
+router.post("/control", authService.requireOperator, (req, res) =>
   controller.sendControl(req, res),
+);
+
+// Superadmin protected dashboard accounts & multi-user Telegram management
+router.get("/accounts", authService.requireSuperadmin, (req, res) =>
+  controller.listAccounts(req, res),
+);
+router.post("/accounts", authService.requireSuperadmin, (req, res) =>
+  controller.createAccount(req, res),
+);
+router.patch("/accounts/:username", authService.requireSuperadmin, (req, res) =>
+  controller.updateAccount(req, res),
+);
+router.delete(
+  "/accounts/:username",
+  authService.requireSuperadmin,
+  (req, res) => controller.deleteAccount(req, res),
 );
 router.get("/telegram/users", authService.requireSuperadmin, (req, res) =>
   controller.getTelegramAdmin(req, res),

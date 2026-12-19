@@ -504,11 +504,17 @@ svg {
 .admin-text strong {
   font-size: 13px;
   font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-text span {
   font-size: 12px;
   color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .admin-btn {
@@ -2870,6 +2876,85 @@ body:has(.drawer-open) {
   border: 0;
   background: none;
   color: var(--ink-2);
+  cursor: pointer;
+}
+.pw-field {
+  position: relative;
+}
+.pw-field input {
+  padding-right: 42px;
+}
+.pw-field .pw-toggle {
+  top: 50%;
+  transform: translateY(-50%);
+  height: 36px;
+  width: 38px;
+}
+.field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.link-btn {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.link-btn:hover {
+  text-decoration: underline;
+}
+.perm-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.perm-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--ink-2);
+}
+.perm-list li:first-child {
+  border-top: 0;
+  padding-top: 2px;
+}
+.cred-box {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 10px;
+  background: var(--soft);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cred-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+}
+.cred-code {
+  display: block;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: all;
 }
 .field-error,
 .form-alert {

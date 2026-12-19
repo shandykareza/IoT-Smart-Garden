@@ -213,6 +213,8 @@ async function ensureSchema() {
       `CREATE TABLE IF NOT EXISTS dashboard_admins (
         username VARCHAR(64) PRIMARY KEY,
         password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(20) NOT NULL DEFAULT 'superadmin',
+        display_name VARCHAR(120) NULL,
         session_version INT NOT NULL DEFAULT 1,
         created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
       )`,
@@ -224,9 +226,29 @@ async function ensureSchema() {
         FOREIGN KEY (username) REFERENCES dashboard_admins(username) ON DELETE CASCADE
       )`,
     );
+    if (isPostgres) {
+      statements.push(
+        `ALTER TABLE dashboard_admins
+          ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'superadmin',
+          ADD COLUMN IF NOT EXISTS display_name VARCHAR(120) NULL`,
+      );
+    }
     for (const stmt of statements) {
       const hasDeviceParam = stmt.includes("VALUES (?,");
       await runRaw(stmt, hasDeviceParam ? [DEFAULT_DEVICE_ID] : []);
+    }
+    if (!isPostgres) {
+      const mysqlMigrations = [
+        "ALTER TABLE dashboard_admins ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'superadmin'",
+        "ALTER TABLE dashboard_admins ADD COLUMN display_name VARCHAR(120) NULL",
+      ];
+      for (const alterSql of mysqlMigrations) {
+        try {
+          await runRaw(alterSql);
+        } catch (err) {
+          if (err.code !== "ER_DUP_FIELDNAME" && err.errno !== 1060) throw err;
+        }
+      }
     }
   })().catch((err) => {
     schemaPromise = null;

@@ -42,9 +42,11 @@ Di komputer lokal, isi `DATABASE_URL` pada `backend/.env` dengan koneksi ke data
 npm run admin:create -- superadmin
 ```
 
-Skrip membuat akun lalu menampilkan password acak sekali. Simpan di pengelola password. Pembuatan ulang akun yang sama akan ditolak. Untuk mengganti password dan mencabut semua sesi akun tersebut, jalankan `npm run admin:reset -- superadmin`. Untuk otomatisasi, tambahkan `--password-stdin` setelah username dan salurkan satu password 15–256 karakter lewat input standar. Jangan memasukkan password sebagai argumen, variabel lingkungan, atau bagian dari perintah build.
+Skrip membuat akun lalu menampilkan password acak sekali. Simpan di pengelola password. Pembuatan ulang akun yang sama akan ditolak. Untuk mengganti password dan mencabut semua sesi akun tersebut, jalankan `npm run admin:reset -- superadmin`. Anda juga bisa menentukan peran lewat `--role superadmin|operator|viewer`, atau menambahkan `--password-stdin` untuk menyalurkan password 8–256 karakter lewat input standar. Jangan memasukkan password sebagai argumen, variabel lingkungan, atau bagian dari perintah build.
 
-Akun dan sesi disimpan di `dashboard_admins` serta `dashboard_sessions`. Kedua tabel tidak tersedia di pratinjau database. Login memakai nama akun dan password dari skrip. Akun Telegram dikelola terpisah. Perubahan ini mengakhiri sesi dari versi lama.
+Setelah login di dashboard, semua akun (`Superadmin`, `Operator`, dan `Viewer`) dapat mengganti password sendiri di menu **Akun**. Khusus **Superadmin**, menu **Akun** juga menyediakan penambahan akun `Operator` (kendali pompa & kalibrasi), `Viewer` (pantau), atau `Superadmin` baru, ubah peran, reset password, dan hapus akun.
+
+Akun dan sesi disimpan di `dashboard_admins` serta `dashboard_sessions`. Kedua tabel tidak tersedia di pratinjau database. Login memakai nama akun dan password dari skrip atau menu Akun. Akun Telegram dikelola terpisah.
 
 ## 3. Periksa dashboard dan daftarkan bot
 

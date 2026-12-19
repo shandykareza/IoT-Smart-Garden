@@ -20,6 +20,7 @@ const VIEWS = {
   telegram: { hash: "telegram", title: "Telegram" },
   calibration: { hash: "kalibrasi", title: "Kalibrasi" },
   database: { hash: "database", title: "Database" },
+  accounts: { hash: "akun", title: "Akun" },
 };
 
 const DB_TABLES = [
@@ -55,6 +56,7 @@ const ROLE_TONE = {
 const state = {
   view: "overview",
   authenticated: false,
+  user: null,
   online: null,
   runtime: "local",
   mqtt: null,
@@ -82,7 +84,18 @@ const state = {
   range: 60,
   recent: [],
   users: null,
-  reqSeq: { events: 0, db: 0, readings: 0, recent: 0, status: 0, users: 0 },
+  accounts: null,
+  resetTarget: "",
+  lastCredText: "",
+  reqSeq: {
+    events: 0,
+    db: 0,
+    readings: 0,
+    recent: 0,
+    status: 0,
+    users: 0,
+    accounts: 0,
+  },
   pollTimer: null,
   statusBusy: false,
 };
@@ -265,9 +278,10 @@ async function api(path, { method = "GET", body, admin = false } = {}) {
   }
   if (res.status === 401 && admin) {
     state.authenticated = false;
+    state.user = null;
     updateAuthUI();
     openLoginModal();
-    throw new ApiError("Sesi Superadmin berakhir. Silakan masuk lagi.", 401);
+    throw new ApiError("Sesi berakhir. Silakan masuk lagi.", 401);
   }
   if (!res.ok) {
     throw new ApiError(
@@ -391,30 +405,94 @@ function showView(view) {
     renderCalibration();
   } else if (view === "database") {
     fetchDatabase();
+  } else if (view === "accounts") {
+    renderAccountView();
+    if (canAdmin()) fetchAccounts();
   }
 }
 
 /* ---------- Auth ---------- */
 
+function userRole() {
+  return state.authenticated ? state.user?.role || null : null;
+}
+
+function canControl() {
+  const role = userRole();
+  return role === "operator" || role === "superadmin";
+}
+
+function canAdmin() {
+  return userRole() === "superadmin";
+}
+
+function roleLabel(role) {
+  if (role === "superadmin") return "Superadmin";
+  if (role === "operator") return "Operator";
+  if (role === "viewer") return "Viewer";
+  return "Pengunjung";
+}
+
+function roleSub(role) {
+  if (role === "superadmin") return "Superadmin · Penuh";
+  if (role === "operator") return "Operator · Kendali";
+  if (role === "viewer") return "Viewer · Pantau";
+  return "Mode pantau";
+}
+
+function generateRandomPassword(len = 16) {
+  const chars =
+    "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*_-";
+  const buf = new Uint8Array(len);
+  window.crypto.getRandomValues(buf);
+  let out = "";
+  for (let i = 0; i < len; i++) out += chars[buf[i] % chars.length];
+  return out;
+}
+
+function setPwFieldVisible(inputId, visible) {
+  const input = els[inputId];
+  const btn = document.querySelector(`.pw-toggle[data-pw-target="${inputId}"]`);
+  if (!input) return;
+  input.type = visible ? "text" : "password";
+  if (!btn) return;
+  btn.title = visible ? "Sembunyikan password" : "Tampilkan password";
+  btn.setAttribute("aria-pressed", String(visible));
+  const use = btn.querySelector("use");
+  if (use) use.setAttribute("href", visible ? "#i-eye-off" : "#i-eye");
+}
+
 function updateAuthUI() {
   const authed = state.authenticated;
+  const role = userRole();
+  const isControl = canControl();
+  const isSuper = canAdmin();
+  const displayName =
+    state.user?.display_name || state.user?.username || roleLabel(role);
+  const avatarIcon = isSuper
+    ? "#i-shield"
+    : role === "operator"
+      ? "#i-sliders"
+      : "#i-user";
+
   els["admin-card"].dataset.auth = String(authed);
-  els["admin-title"].textContent = authed ? "Superadmin" : "Pengunjung";
-  els["admin-sub"].textContent = authed ? "Kendali penuh" : "Mode pantau";
-  els["admin-avatar"]
-    .querySelector("use")
-    .setAttribute("href", authed ? "#i-shield" : "#i-user");
-  const label = authed ? "Superadmin · Keluar" : "Masuk Superadmin";
+  els["admin-title"].textContent = authed ? displayName : "Pengunjung";
+  els["admin-sub"].textContent = roleSub(role);
+  els["admin-avatar"].querySelector("use").setAttribute("href", avatarIcon);
+  const label = authed ? `${roleLabel(role)} · Keluar` : "Masuk";
   els["auth-btn-label"].textContent = label;
   els["btn-auth-action"].title = label;
   els["btn-auth-action"].setAttribute("aria-label", label);
-  els["top-auth-label"].textContent = authed ? "Keluar" : "Masuk";
+  els["top-auth-label"].textContent = authed
+    ? state.user?.username || "Keluar"
+    : "Masuk";
   els["btn-top-auth"].dataset.auth = String(authed);
   els["btn-top-auth"].setAttribute("aria-label", label);
   els["top-avatar"]
     .querySelector("use")
-    .setAttribute("href", authed ? "#i-shield" : "#i-user");
-  if (!authed) {
+    .setAttribute("href", authed ? avatarIcon : "#i-lock");
+
+  if (!isSuper) {
     els["tg-add-error"].hidden = true;
     els["tg-add-chat-id"].removeAttribute("aria-invalid");
     ++state.reqSeq.users;
@@ -423,7 +501,13 @@ function updateAuthUI() {
     els["tg-add-form"].reset();
     els["tg-webhook-meta"].textContent = "Multi-user bot";
     els["tg-webhook-meta"].removeAttribute("title");
-    els["override-dialog"].close();
+    ++state.reqSeq.accounts;
+    state.accounts = null;
+    els["acc-list"].replaceChildren();
+    els["acc-add-form"].reset();
+    els["acc-add-error"].hidden = true;
+    hideCreatedCred();
+    if (els["reset-pw-dialog"].open) els["reset-pw-dialog"].close();
     if (state.dbTable === "telegram_users") {
       ++state.reqSeq.db;
       renderDbPreview([]);
@@ -431,14 +515,35 @@ function updateAuthUI() {
       els["db-engine-meta"].textContent = "Khusus Superadmin";
     }
   }
-  els["pump-lock-chip"].hidden = authed;
-  els["cal-lock-chip"].hidden = authed;
+  if (!isControl) {
+    els["override-dialog"].close();
+  }
 
-  els["tg-locked-card"].hidden = authed;
-  els["tg-admin-content"].hidden = !authed;
-  els["btn-refresh-tg"].hidden = !authed;
+  els["pump-lock-chip"].hidden = isControl;
+  els["cal-lock-chip"].hidden = isControl;
+  const lockText = authed ? "Peran Viewer" : "Operator";
+  const lockTitle = authed
+    ? "Peran Viewer hanya dapat memantau"
+    : "Memerlukan peran Operator atau Superadmin";
+  els["pump-lock-label"].textContent = lockText;
+  els["cal-lock-label"].textContent = lockText;
+  els["pump-lock-chip"].title = lockTitle;
+  els["cal-lock-chip"].title = lockTitle;
+
+  els["tg-locked-card"].hidden = isSuper;
+  els["tg-admin-content"].hidden = !isSuper;
+  els["btn-refresh-tg"].hidden = !isSuper;
+  if (!isSuper) {
+    els["tg-locked-desc"].textContent = authed
+      ? `Akun Anda (@${state.user?.username || ""}) berperan sebagai ${roleLabel(role)}. Hanya Superadmin yang dapat mengelola bot Telegram.`
+      : "Persetujuan /start, role Viewer atau Operator, siaran, dan webhook.";
+    els["btn-tg-open-login"].hidden = authed;
+  }
+
   renderTelegramSummary();
-  if (authed && state.view === "telegram") fetchTelegramUsers();
+  renderAccountView();
+  if (isSuper && state.view === "telegram") fetchTelegramUsers();
+  if (isSuper && state.view === "accounts") fetchAccounts();
 }
 
 function setPasswordVisible(visible) {
@@ -498,9 +603,12 @@ async function handleLogin(e) {
     if (!data?.ok) throw new Error("Sesi gagal dibuat.");
     ++state.reqSeq.status;
     state.authenticated = true;
+    state.user = data.user || null;
     els["login-dialog"].close();
     updateAuthUI();
-    notify("Berhasil masuk sebagai Superadmin.");
+    notify(
+      `Berhasil masuk sebagai ${roleLabel(state.user?.role)} (${state.user?.username || ""}).`,
+    );
     if (state.view === "database") fetchDatabase();
     await fetchStatus();
   } catch (err) {
@@ -534,8 +642,9 @@ async function handleAuthButton() {
     ++state.reqSeq.status;
     state.statusBusy = false;
     state.authenticated = false;
+    state.user = null;
     updateAuthUI();
-    notify("Sesi Superadmin berakhir.");
+    notify("Sesi akun berakhir.");
   } catch (err) {
     notify(err.message, "error");
   }
@@ -553,8 +662,16 @@ async function fetchStatus() {
       if (!Number.isNaN(st)) state.clockOffset = st - Date.now();
     }
     state.runtime = data.runtime === "vercel" ? "vercel" : "local";
-    if (state.authenticated !== Boolean(data.authenticated)) {
-      state.authenticated = Boolean(data.authenticated);
+    const nextAuthed = Boolean(data.authenticated);
+    const nextUser = data.user || null;
+    const authChanged =
+      state.authenticated !== nextAuthed ||
+      state.user?.username !== nextUser?.username ||
+      state.user?.role !== nextUser?.role ||
+      state.user?.display_name !== nextUser?.display_name;
+    if (authChanged) {
+      state.authenticated = nextAuthed;
+      state.user = nextUser;
       updateAuthUI();
     }
     state.mqtt = data.mqtt || null;
@@ -711,7 +828,7 @@ function renderOverview() {
   toggle.textContent = pumpOn ? "Matikan" : "Nyalakan";
   toggle.className = pumpOn ? "btn btn-danger-ghost" : "btn btn-primary";
   toggle.disabled =
-    locked || (!pumpOn && state.authenticated && (!fresh || !state.online));
+    locked || (!pumpOn && canControl() && (!fresh || !state.online));
   els["btn-reset-safety"].hidden = !locked;
 
   const ovr = Boolean(t && t.override_active);
@@ -735,7 +852,7 @@ function renderTelegramSummary() {
     pending: 0,
     blocked: 0,
   };
-  const pending = state.authenticated ? Number(tg.pending || 0) : 0;
+  const pending = canAdmin() ? Number(tg.pending || 0) : 0;
   els["nav-pending-count"].textContent = String(pending);
   els["nav-pending-count"].hidden = pending <= 0;
   els["nav-pending-count"].title = `${pending} pendaftar menunggu persetujuan`;
@@ -893,7 +1010,7 @@ function renderAttention() {
     warnings.push(["Pompa terkunci", "Reset kunci", "#ringkasan"]);
   if (state.telemetry && (!state.online || !isFresh()))
     warnings.push(["Data tertunda", fmtAgo(telemetryAgeMs()), "#ringkasan"]);
-  if (state.authenticated && state.telegramSummary?.pending)
+  if (canAdmin() && state.telegramSummary?.pending)
     warnings.push([
       "Pendaftar Telegram",
       state.telegramSummary.pending + " menunggu",
@@ -1685,13 +1802,13 @@ function renderSessions(rows) {
 async function fetchTelegramUsers(quiet = false) {
   if (quiet && els["tg-users-list"].classList.contains("is-loading")) return;
   const seq = ++state.reqSeq.users;
-  if (!state.authenticated) return;
+  if (!canAdmin()) return;
   if (!quiet) els["tg-users-list"].classList.add("is-loading");
   try {
     const data = await api("/telegram/users" + (quiet ? "?brief=1" : ""), {
       admin: true,
     });
-    if (seq !== state.reqSeq.users || !state.authenticated) return;
+    if (seq !== state.reqSeq.users || !canAdmin()) return;
     els["auto-approve-state"].textContent = data.auto_approve_viewer
       ? "Aktif · Langsung bisa memantau"
       : "Perlu persetujuan Superadmin";
@@ -2011,6 +2128,13 @@ async function sendControl(payload, okText) {
     openLoginModal();
     return;
   }
+  if (!canControl()) {
+    notify(
+      "Peran Viewer hanya dapat memantau. Diperlukan peran Operator atau Superadmin.",
+      "error",
+    );
+    return;
+  }
   if (state.sending) return;
   if (
     payload.pump_on &&
@@ -2315,6 +2439,13 @@ async function saveConfig(e) {
     openLoginModal();
     return;
   }
+  if (!canControl()) {
+    notify(
+      "Peran Viewer hanya dapat memantau. Diperlukan peran Operator atau Superadmin.",
+      "error",
+    );
+    return;
+  }
 
   const btn = els["btn-save-config"];
   btn.disabled = true;
@@ -2365,8 +2496,9 @@ async function fetchDatabase() {
   } catch (err) {
     if (seq !== state.reqSeq.db) return;
     renderDbPreview([]);
-    if (err.status === 401) {
+    if (err.status === 401 || err.status === 403) {
       els["db-engine-meta"].textContent = "Khusus Superadmin";
+      if (err.status === 403) notify(err.message, "error");
       return;
     }
     els["db-engine-meta"].textContent = "Tidak terhubung";
@@ -2553,9 +2685,17 @@ function bindStudio() {
     els["confirm-dialog"].close("yes"),
   );
   for (const name of ["pump-lock-chip", "cal-lock-chip"])
-    els[name].addEventListener("click", openLoginModal);
+    els[name].addEventListener("click", () => {
+      if (!state.authenticated) openLoginModal();
+      else notify("Peran Viewer hanya memiliki akses pantau.", "error");
+    });
   els["btn-open-override"].addEventListener("click", () => {
     if (!state.authenticated) return openLoginModal();
+    if (!canControl())
+      return notify(
+        "Peran Viewer hanya dapat memantau. Diperlukan Operator atau Superadmin.",
+        "error",
+      );
     els["override-adc-range"].value = state.telemetry?.adc_raw ?? 2200;
     updateOverridePreview();
     els["override-dialog"].showModal();
@@ -2574,7 +2714,7 @@ function bindStudio() {
           state.telemetry.safety_locked ? "alert-safety" : "alert-stale"
         ].scrollIntoView({ block: "center" }),
       );
-    } else if (state.authenticated && state.telegramSummary.pending)
+    } else if (canAdmin() && state.telegramSummary.pending)
       location.hash = "telegram";
     else location.hash = "riwayat";
   });
@@ -2597,8 +2737,376 @@ function refreshLive() {
     fetchReadings();
     fetchRecent();
   }
-  if (state.view === "telegram" && state.authenticated)
-    fetchTelegramUsers(true);
+  if (state.view === "telegram" && canAdmin()) fetchTelegramUsers(true);
+  if (state.view === "accounts" && canAdmin()) fetchAccounts(true);
+}
+
+/* ---------- Akun & Password ---------- */
+
+function hideCreatedCred() {
+  state.lastCredText = "";
+  if (els["acc-created-box"]) els["acc-created-box"].hidden = true;
+  if (els["acc-created-text"]) els["acc-created-text"].textContent = "";
+}
+
+function showCreatedCred(title, username, role, password) {
+  const line = `Username: ${username} | Peran: ${roleLabel(role)} | Password: ${password}`;
+  state.lastCredText = line;
+  els["acc-created-title"].textContent = title;
+  els["acc-created-text"].textContent = line;
+  els["acc-created-box"].hidden = false;
+}
+
+function renderAccountView() {
+  const authed = state.authenticated;
+  const isSuper = canAdmin();
+  const isControl = canControl();
+  const role = userRole();
+
+  els["acc-role-meta"].textContent = authed
+    ? `@${state.user?.username || ""} · ${roleLabel(role)}`
+    : "Pengunjung";
+  els["acc-locked-card"].hidden = authed;
+  els["acc-auth-content"].hidden = !authed;
+  els["btn-refresh-acc"].hidden = !isSuper;
+
+  if (!authed) {
+    els["pw-change-form"].reset();
+    els["pw-change-error"].hidden = true;
+    return;
+  }
+
+  els["acc-me-username"].textContent =
+    state.user?.display_name && state.user.display_name !== state.user.username
+      ? `${state.user.display_name} · @${state.user.username}`
+      : `@${state.user?.username || ""}`;
+  setChip(
+    els["acc-me-role"],
+    roleLabel(role).toUpperCase(),
+    ROLE_TONE[role] || "muted",
+  );
+  setChip(els["perm-monitor"], "Aktif", "up");
+  setChip(
+    els["perm-control"],
+    isControl ? "Aktif" : "Terkunci",
+    isControl ? "up" : "muted",
+  );
+  setChip(
+    els["perm-admin"],
+    isSuper ? "Aktif" : "Terkunci",
+    isSuper ? "up" : "muted",
+  );
+
+  els["acc-stats"].hidden = !isSuper;
+  els["acc-add-card"].hidden = !isSuper;
+  els["acc-list-card"].hidden = !isSuper;
+  els["acc-member-note"].hidden = isSuper;
+}
+
+async function fetchAccounts(quiet = false) {
+  if (!canAdmin()) return;
+  if (quiet && els["acc-list"].classList.contains("is-loading")) return;
+  const seq = ++state.reqSeq.accounts;
+  if (!quiet) els["acc-list"].classList.add("is-loading");
+  try {
+    const data = await api("/accounts", { admin: true });
+    if (seq !== state.reqSeq.accounts || !canAdmin()) return;
+    state.accounts = data.accounts || [];
+    const s = data.summary || {
+      total: state.accounts.length,
+      superadmin: 0,
+      operator: 0,
+      viewer: 0,
+    };
+    els["acc-s-total"].textContent = String(s.total);
+    els["acc-s-super"].textContent = String(s.superadmin);
+    els["acc-s-op"].textContent = String(s.operator);
+    els["acc-s-view"].textContent = String(s.viewer);
+    els["acc-list-meta"].textContent = `${s.total} akun`;
+    renderAccountsList(state.accounts);
+  } catch (err) {
+    if (seq !== state.reqSeq.accounts) return;
+    if (err.status !== 401) notify(err.message, "error");
+  } finally {
+    if (seq === state.reqSeq.accounts)
+      els["acc-list"].classList.remove("is-loading");
+  }
+}
+
+function renderAccountsList(accounts) {
+  const list = els["acc-list"];
+  list.replaceChildren();
+  els["acc-list-empty"].hidden = accounts.length > 0;
+  const selfName = state.user?.username || "";
+
+  for (const acc of accounts) {
+    const isSelf = acc.username === selfName;
+    const li = document.createElement("li");
+    li.className = "person";
+    li.dataset.role = acc.role;
+
+    const label = acc.display_name || acc.username;
+    const av = document.createElement("span");
+    av.className = "avatar";
+    av.setAttribute("aria-hidden", "true");
+    av.dataset.tone =
+      ROLE_TONE[acc.role] === "accent" ? "" : ROLE_TONE[acc.role] || "";
+    av.textContent = label.trim().slice(0, 1).toUpperCase() || "A";
+
+    const info = document.createElement("span");
+    info.className = "person-info";
+    const nm = document.createElement("strong");
+    nm.textContent = isSelf ? `${label} (Anda)` : label;
+    const sub = document.createElement("span");
+    sub.className = "mono";
+    const createdStr = acc.created_at ? fmtTime(acc.created_at) : NO_DATA;
+    sub.textContent = `@${acc.username} · ${createdStr}`;
+    info.append(nm, sub);
+
+    const chip = document.createElement("span");
+    chip.className = "chip";
+    chip.dataset.tone = ROLE_TONE[acc.role] || "muted";
+    chip.textContent = String(acc.role || "").toUpperCase();
+
+    const actions = document.createElement("span");
+    actions.className = "person-actions";
+    const btn = (text, cls, fn, title) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `btn ${cls}`;
+      b.textContent = text;
+      if (title) b.title = title;
+      b.addEventListener("click", fn);
+      actions.appendChild(b);
+      return b;
+    };
+
+    if (!isSelf) {
+      if (acc.role !== "viewer")
+        btn("Viewer", "btn-outline", () =>
+          patchAccountRole(acc.username, "viewer"),
+        );
+      if (acc.role !== "operator")
+        btn("Operator", "btn-outline", () =>
+          patchAccountRole(acc.username, "operator"),
+        );
+      if (acc.role !== "superadmin")
+        btn("Superadmin", "btn-outline", () =>
+          patchAccountRole(acc.username, "superadmin"),
+        );
+      btn("Reset Password", "btn-outline", () =>
+        openResetPasswordModal(acc.username, acc.role),
+      );
+      btn("Hapus", "btn-danger-ghost", () => confirmDeleteAccount(acc));
+    } else {
+      btn("Ganti Password", "btn-outline", () => {
+        els["pw-current"].focus();
+        els["pw-current"].scrollIntoView({ block: "center" });
+      });
+    }
+
+    li.append(av, info, chip, actions);
+    list.appendChild(li);
+  }
+}
+
+async function handlePasswordChange(e) {
+  e.preventDefault();
+  const btn = els["btn-pw-submit"];
+  if (btn.disabled) return;
+  els["pw-change-error"].hidden = true;
+
+  const currentPassword = els["pw-current"].value;
+  const newPassword = els["pw-new"].value;
+  const confirmPassword = els["pw-confirm"].value;
+
+  const fail = (msg, focusId) => {
+    els["pw-change-error-text"].textContent = msg;
+    els["pw-change-error"].hidden = false;
+    if (focusId && els[focusId]) els[focusId].focus();
+  };
+
+  if (!currentPassword)
+    return fail("Password saat ini wajib diisi.", "pw-current");
+  if (newPassword.trim().length < 8)
+    return fail("Password baru minimal 8 karakter.", "pw-new");
+  if (newPassword !== confirmPassword)
+    return fail("Konfirmasi password baru tidak cocok.", "pw-confirm");
+  if (newPassword === currentPassword)
+    return fail(
+      "Password baru harus berbeda dari password saat ini.",
+      "pw-new",
+    );
+
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  els["pw-submit-label"].textContent = "Menyimpan…";
+  try {
+    await api("/auth/password", {
+      method: "PUT",
+      body: { current_password: currentPassword, new_password: newPassword },
+      admin: true,
+    });
+    els["pw-change-form"].reset();
+    for (const id of ["pw-current", "pw-new", "pw-confirm"])
+      setPwFieldVisible(id, false);
+    notify("Password berhasil diperbarui. Sesi perangkat lain dicabut.");
+    announce("Password berhasil diperbarui.");
+  } catch (err) {
+    fail(err.message, err.status === 401 ? "pw-current" : "pw-new");
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    els["pw-submit-label"].textContent = "Simpan Password Baru";
+  }
+}
+
+async function handleAddAccount(e) {
+  e.preventDefault();
+  const btn = els["btn-acc-add-submit"];
+  if (btn.disabled) return;
+  els["acc-add-error"].hidden = true;
+
+  const username = els["acc-add-username"].value.trim().toLowerCase();
+  const displayName = els["acc-add-name"].value.trim();
+  const role = els["acc-add-role"].value;
+  const password = els["acc-add-password"].value;
+
+  const fail = (msg, focusId) => {
+    els["acc-add-error-text"].textContent = msg;
+    els["acc-add-error"].hidden = false;
+    if (focusId && els[focusId]) els[focusId].focus();
+  };
+
+  if (!/^[a-z0-9][a-z0-9_.-]{2,63}$/.test(username))
+    return fail(
+      "Username 3–64 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.",
+      "acc-add-username",
+    );
+  if (password.trim().length < 8)
+    return fail("Password awal minimal 8 karakter.", "acc-add-password");
+
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  els["acc-add-submit-label"].textContent = "Menyimpan…";
+  try {
+    const data = await api("/accounts", {
+      method: "POST",
+      body: { username, display_name: displayName, role, password },
+      admin: true,
+    });
+    const created = data.account || { username, role };
+    els["acc-add-form"].reset();
+    els["acc-add-role"].value = "operator";
+    setPwFieldVisible("acc-add-password", false);
+    showCreatedCred(
+      `Akun @${created.username} siap digunakan`,
+      created.username,
+      created.role,
+      password,
+    );
+    notify(
+      `Akun @${created.username} (${roleLabel(created.role)}) ditambahkan.`,
+    );
+    await fetchAccounts();
+  } catch (err) {
+    fail(err.message, "acc-add-username");
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    els["acc-add-submit-label"].textContent = "Tambah Akun";
+  }
+}
+
+async function patchAccountRole(username, role) {
+  try {
+    await api(`/accounts/${encodeURIComponent(username)}`, {
+      method: "PATCH",
+      body: { role },
+      admin: true,
+    });
+    notify(
+      `Peran @${username} diubah ke ${roleLabel(role)}. Sesi lamanya dicabut.`,
+    );
+    await fetchAccounts();
+  } catch (err) {
+    if (err.status !== 401) notify(err.message, "error");
+  }
+}
+
+function openResetPasswordModal(username, role) {
+  state.resetTarget = username;
+  els["reset-pw-sub"].textContent = `@${username} · ${roleLabel(role)}`;
+  els["reset-pw-error"].hidden = true;
+  els["reset-pw-input"].value = "";
+  setPwFieldVisible("reset-pw-input", false);
+  els["reset-pw-dialog"].showModal();
+  els["reset-pw-input"].focus();
+}
+
+async function handleResetPasswordSubmit(e) {
+  e.preventDefault();
+  const btn = els["btn-reset-pw-submit"];
+  if (btn.disabled || !state.resetTarget) return;
+  els["reset-pw-error"].hidden = true;
+
+  const password = els["reset-pw-input"].value;
+  if (password.trim().length < 8) {
+    els["reset-pw-error-text"].textContent =
+      "Password baru minimal 8 karakter.";
+    els["reset-pw-error"].hidden = false;
+    els["reset-pw-input"].focus();
+    return;
+  }
+
+  btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  els["reset-pw-submit-label"].textContent = "Menyimpan…";
+  const target = state.resetTarget;
+  try {
+    const data = await api(`/accounts/${encodeURIComponent(target)}`, {
+      method: "PATCH",
+      body: { password },
+      admin: true,
+    });
+    els["reset-pw-dialog"].close();
+    showCreatedCred(
+      `Password @${target} diperbarui`,
+      target,
+      data.account?.role || "viewer",
+      password,
+    );
+    notify(`Password @${target} diperbarui dan sesi lamanya dicabut.`);
+  } catch (err) {
+    els["reset-pw-error-text"].textContent = err.message;
+    els["reset-pw-error"].hidden = false;
+  } finally {
+    btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    els["reset-pw-submit-label"].textContent = "Simpan Password";
+  }
+}
+
+async function confirmDeleteAccount(acc) {
+  if (
+    !(await confirmAction(
+      `Hapus akun @${acc.username}?`,
+      `Peran ${roleLabel(acc.role)} tidak akan bisa login lagi dan semua sesinya langsung dicabut.`,
+      "Hapus Akun",
+      true,
+    ))
+  )
+    return;
+  try {
+    await api(`/accounts/${encodeURIComponent(acc.username)}`, {
+      method: "DELETE",
+      admin: true,
+    });
+    notify(`Akun @${acc.username} dihapus.`);
+    await fetchAccounts();
+  } catch (err) {
+    if (err.status !== 401) notify(err.message, "error");
+  }
 }
 
 function bindEvents() {
@@ -2813,6 +3321,51 @@ function bindEvents() {
 
   // Database
   els["btn-refresh-db"].addEventListener("click", fetchDatabase);
+
+  // Accounts & Password
+  els["btn-acc-open-login"].addEventListener("click", openLoginModal);
+  els["btn-refresh-acc"].addEventListener("click", () => fetchAccounts());
+  els["pw-change-form"].addEventListener("submit", handlePasswordChange);
+  els["acc-add-form"].addEventListener("submit", handleAddAccount);
+  els["btn-acc-gen-pw"].addEventListener("click", () => {
+    els["acc-add-password"].value = generateRandomPassword(16);
+    setPwFieldVisible("acc-add-password", true);
+    els["acc-add-password"].focus();
+  });
+  els["btn-acc-created-close"].addEventListener("click", hideCreatedCred);
+  els["btn-acc-copy"].addEventListener("click", async () => {
+    if (!state.lastCredText) return;
+    try {
+      await navigator.clipboard.writeText(state.lastCredText);
+      notify("Kredensial disalin ke clipboard.");
+    } catch {
+      notify("Gagal menyalin otomatis. Pilih teks lalu salin manual.", "error");
+    }
+  });
+  els["reset-pw-form"].addEventListener("submit", handleResetPasswordSubmit);
+  els["reset-pw-close"].addEventListener("click", () =>
+    els["reset-pw-dialog"].close(),
+  );
+  els["reset-pw-cancel"].addEventListener("click", () =>
+    els["reset-pw-dialog"].close(),
+  );
+  els["reset-pw-dialog"].addEventListener("click", (e) => {
+    if (e.target === els["reset-pw-dialog"]) els["reset-pw-dialog"].close();
+  });
+  els["btn-reset-gen-pw"].addEventListener("click", () => {
+    els["reset-pw-input"].value = generateRandomPassword(16);
+    setPwFieldVisible("reset-pw-input", true);
+    els["reset-pw-input"].focus();
+  });
+  document.querySelectorAll(".pw-toggle[data-pw-target]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const targetId = btn.dataset.pwTarget;
+      const input = els[targetId];
+      if (!input) return;
+      setPwFieldVisible(targetId, input.type === "password");
+      input.focus();
+    });
+  });
 
   // Resize-aware canvases
   if ("ResizeObserver" in window) {

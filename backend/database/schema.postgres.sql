@@ -85,6 +85,8 @@ CREATE TABLE IF NOT EXISTS device_commands (
 CREATE TABLE IF NOT EXISTS dashboard_admins (
   username VARCHAR(64) PRIMARY KEY,
   password_hash VARCHAR(255) NOT NULL,
+  role VARCHAR(20) NOT NULL DEFAULT 'superadmin',
+  display_name VARCHAR(120) NULL,
   session_version INT NOT NULL DEFAULT 1,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

@@ -119,7 +119,11 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   assert(hash.startsWith("scrypt-") && !hash.includes(password));
   await req("/auth/login", 401, { username: "example", password: "wrong" });
   const loggedIn = await req("/auth/login", 200, credentials);
-  assert.deepEqual(loggedIn.user, { username: "example", role: "superadmin" });
+  assert.deepEqual(loggedIn.user, {
+    username: "example",
+    display_name: null,
+    role: "superadmin",
+  });
   const issued = cookie;
   assert.equal(issued.split("=")[1].length, 64);
   const stored = mem.prepare("SELECT token_hash FROM dashboard_sessions").get();
@@ -257,11 +261,163 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   assert.equal((await req("/auth/me")).authenticated, false);
   await req("/auth/login", 401, credentials);
   await req("/auth/login", 200, { username: "example", password: changed });
+
+  // Own password change (Superadmin): wrong current rejected, valid change rotates session & revokes old token
+  const superOldCookie = cookie;
+  await req(
+    "/auth/password",
+    401,
+    {
+      current_password: "wrong-password",
+      new_password: "new-super-password-1",
+    },
+    {},
+    "PUT",
+  );
+  await req(
+    "/auth/password",
+    400,
+    { current_password: changed, new_password: "1234567" },
+    {},
+    "PUT",
+  );
+  const superNewPass = "SuperBaru2026!";
+  await req(
+    "/auth/password",
+    200,
+    { current_password: changed, new_password: superNewPass },
+    {},
+    "PUT",
+  );
+  assert.notEqual(cookie, superOldCookie);
+  assert.equal((await req("/auth/me")).authenticated, true);
+  const superCurrentCookie = cookie;
+  cookie = superOldCookie;
+  assert.equal((await req("/auth/me")).authenticated, false);
+  cookie = superCurrentCookie;
+
+  // Superadmin creates Operator & Viewer dashboard accounts
+  await req("/accounts", 201, {
+    username: "op_kebun",
+    display_name: "Operator Kebun",
+    role: "operator",
+    password: "OperatorPass2026",
+  });
+  await req("/accounts", 201, {
+    username: "tamu_view",
+    display_name: "Tamu Pantau",
+    role: "viewer",
+    password: "ViewerPass2026",
+  });
+  await req("/accounts", 409, {
+    username: "op_kebun",
+    role: "viewer",
+    password: "AnotherPass2026",
+  });
+  const accList = await req("/accounts");
+  assert.equal(accList.summary.total, 3);
+  assert.equal(accList.summary.superadmin, 1);
+  assert.equal(accList.summary.operator, 1);
+  assert.equal(accList.summary.viewer, 1);
+  assert(!JSON.stringify(accList).includes("scrypt-"));
+
+  // Self-demote & self-delete protections
+  await req("/accounts/example", 400, { role: "operator" }, {}, "PATCH");
+  await req("/accounts/example", 400, undefined, {}, "DELETE");
+
+  // Viewer permissions: monitoring + own password change OK; control/config/telegram/accounts -> 403
+  await req("/auth/logout", 200, {});
+  const viewerLogin = await req("/auth/login", 200, {
+    username: "tamu_view",
+    password: "ViewerPass2026",
+  });
+  assert.equal(viewerLogin.user.role, "viewer");
+  assert.equal((await req("/status")).user.role, "viewer");
+  await req("/control", 403, { pump_on: true });
+  await req(
+    "/config",
+    403,
+    {
+      dry_threshold: 40,
+      wet_threshold: 55,
+      adc_dry: 3318,
+      adc_wet: 1149,
+      max_pump_sec: 30,
+      mode: "AUTO",
+    },
+    {},
+    "PUT",
+  );
+  await req("/telegram/users", 403);
+  await req("/accounts", 403);
+  await req("/database/status?table=telegram_users", 403);
+  await req(
+    "/auth/password",
+    200,
+    { current_password: "ViewerPass2026", new_password: "ViewerBaru2026" },
+    {},
+    "PUT",
+  );
+  const viewerCookie = cookie;
+
+  // Operator permissions: control & config OK; telegram & accounts -> 403
+  await req("/auth/logout", 200, {});
+  const opLogin = await req("/auth/login", 200, {
+    username: "op_kebun",
+    password: "OperatorPass2026",
+  });
+  assert.equal(opLogin.user.role, "operator");
+  await req("/control", 200, { mode: "AUTO" });
+  await req(
+    "/config",
+    200,
+    {
+      dry_threshold: 40,
+      wet_threshold: 55,
+      adc_dry: 3318,
+      adc_wet: 1149,
+      max_pump_sec: 30,
+      mode: "AUTO",
+    },
+    {},
+    "PUT",
+  );
+  await req("/telegram/users", 403);
+  await req("/accounts", 403);
+  await req("/database/status?table=telegram_users", 403);
+  const opCookie = cookie;
+
+  // Superadmin promotes Viewer -> Operator (revoking old Viewer session), resets Operator password, deletes accounts
+  await req("/auth/logout", 200, {});
+  await req("/auth/login", 200, {
+    username: "example",
+    password: superNewPass,
+  });
+  await req("/accounts/tamu_view", 200, { role: "operator" }, {}, "PATCH");
+  await req(
+    "/accounts/op_kebun",
+    200,
+    { password: "OpResetPass2026" },
+    {},
+    "PATCH",
+  );
+  const superCookieAfter = cookie;
+  cookie = viewerCookie;
+  assert.equal((await req("/auth/me")).authenticated, false);
+  cookie = opCookie;
+  assert.equal((await req("/auth/me")).authenticated, false);
+  cookie = superCookieAfter;
+  await req("/accounts/tamu_view", 200, undefined, {}, "DELETE");
+  await req("/accounts/op_kebun", 200, undefined, {}, "DELETE");
+  assert.equal((await req("/accounts")).summary.total, 1);
+
   await req("/auth/logout", 200, {});
   await assert.rejects(provisionAdmin("reset", "absent", changed), RangeError);
   process.env.TELEGRAM_WEBHOOK_SECRET = "";
   await req("/telegram/webhook", 401, {});
   process.env.DEVICE_API_KEY = "";
   await req("/ingest", 503, sample);
-  console.log("Vercel mode, delivery, telemetry, history and logout OK");
+  console.log(
+    "Vercel mode, RBAC accounts, password change, delivery, telemetry, history and logout OK",
+  );
 });

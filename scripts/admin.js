@@ -35,19 +35,38 @@ function selectDatabase() {
 }
 
 async function main() {
-  const [action, username = "superadmin", option, ...extra] =
-    process.argv.slice(2);
-  if (
-    !["create", "reset"].includes(action) ||
-    extra.length ||
-    (option && option !== "--password-stdin")
-  ) {
+  const args = process.argv.slice(2);
+  const action = args[0];
+  let username = "superadmin";
+  let role;
+  let fromStdin = false;
+
+  if (!["create", "reset"].includes(action)) {
     throw new RangeError(
-      "Gunakan node scripts/admin.js create|reset [username] [--password-stdin]",
+      "Gunakan node scripts/admin.js create|reset [username] [--role superadmin|operator|viewer] [--password-stdin]",
     );
   }
+
+  let i = 1;
+  if (args[i] && !args[i].startsWith("--")) {
+    username = args[i];
+    i++;
+  }
+  while (i < args.length) {
+    if (args[i] === "--password-stdin") {
+      fromStdin = true;
+      i++;
+    } else if (args[i] === "--role" && args[i + 1]) {
+      role = args[i + 1];
+      i += 2;
+    } else {
+      throw new RangeError(
+        "Gunakan node scripts/admin.js create|reset [username] [--role superadmin|operator|viewer] [--password-stdin]",
+      );
+    }
+  }
+
   selectDatabase();
-  const fromStdin = option === "--password-stdin";
   let password;
   if (fromStdin) {
     if (process.stdin.isTTY) {
@@ -78,7 +97,7 @@ async function main() {
   const db = require("../backend/config/database");
   const { provisionAdmin } = require("../backend/services/authService");
   try {
-    const name = await provisionAdmin(action, username, password);
+    const name = await provisionAdmin(action, username, password, { role });
     console.log(
       `Akun ${name} ${action === "create" ? "dibuat" : "diperbarui"} di ${db.engineName}.`,
     );
