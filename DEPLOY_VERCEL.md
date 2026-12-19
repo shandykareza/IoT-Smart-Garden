@@ -19,16 +19,13 @@ Build membuat ulang `public/` dari `web_dashboard/`. Pastikan `index.html`, `sty
 
 Impor repositori di [Vercel](https://vercel.com/new) dari root proyek dengan preset **Other**. Biarkan `vercel.json` mengatur build `npm run build`, keluaran `public`, serta rute `/api/*` dan `/health` ke `api/index.js`. Pilih versi Node.js yang sama dengan pengujian lokal.
 
-Hubungkan Neon Postgres melalui Marketplace atau gunakan URL koneksi Neon yang sudah ada. Akun database perlu izin membuat tabel dan indeks serta menambahkan kolom. API menyiapkan tujuh tabel saat pertama diakses, termasuk penambahan kolom durasi pompa dan uptime untuk instalasi lama.
+Hubungkan Neon Postgres melalui Marketplace atau gunakan URL koneksi Neon yang sudah ada. Akun database perlu izin membuat tabel dan indeks serta menambahkan kolom. API menyiapkan tujuh tabel operasional dan dua tabel privat untuk akun serta sesi saat pertama diakses, termasuk penambahan kolom durasi pompa dan uptime untuk instalasi lama.
 
 Di **Settings → Environment Variables**, isi nilai berikut untuk **Production**. Gunakan nilai acak yang berbeda untuk setiap rahasia. Simpan semua rahasia di server dan pada perangkat yang membutuhkannya.
 
 | Variabel                      | Isi                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `DATABASE_URL`                | URL koneksi PostgreSQL dari Neon                                                                                                                                    |
-| `ADMIN_USERNAME`              | Nama login dashboard, bawaan `superadmin`                                                                                                                           |
-| `ADMIN_PASSWORD`              | Kata sandi unik untuk login. Wajib juga saat menjalankan server lokal                                                                                               |
-| `SESSION_SECRET`              | Rahasia acak minimal 32 karakter untuk sesi login                                                                                                                   |
 | `DEVICE_ID`                   | `esp32-irrigation-01` sesuai firmware bawaan                                                                                                                        |
 | `DEVICE_API_KEY`              | Kunci acak yang juga disalin ke ESP32                                                                                                                               |
 | `TELEGRAM_BOT_TOKEN`          | Token bot dari BotFather                                                                                                                                            |
@@ -36,6 +33,18 @@ Di **Settings → Environment Variables**, isi nilai berikut untuk **Production*
 | `TELEGRAM_WEBHOOK_SECRET`     | Rahasia acak untuk [webhook Telegram](https://core.telegram.org/bots/api#setwebhook). Gunakan 32–64 karakter dari huruf Latin, angka, garis bawah atau tanda hubung |
 
 Deploy setelah nilai tersimpan. Redeploy setiap kali nilai produksi diganti. Gunakan domain produksi HTTPS yang stabil. ESP32 dan Telegram perlu bisa menjangkau endpoint masing-masing tanpa login Vercel. Jangan arahkan perangkat atau webhook produksi ke deployment pratinjau.
+
+## Buat akun dashboard
+
+Di komputer lokal, isi `DATABASE_URL` pada `backend/.env` dengan koneksi ke database yang sama dengan deployment. Jika tersedia, sertakan `DATABASE_URL_UNPOOLED` untuk koneksi langsung ke database yang sama. Jalankan dari root repositori di terminal pribadi.
+
+```powershell
+npm run admin:create -- superadmin
+```
+
+Skrip membuat akun lalu menampilkan password acak sekali. Simpan di pengelola password. Pembuatan ulang akun yang sama akan ditolak. Untuk mengganti password dan mencabut semua sesi akun tersebut, jalankan `npm run admin:reset -- superadmin`. Untuk otomatisasi, tambahkan `--password-stdin` setelah username dan salurkan satu password 15–256 karakter lewat input standar. Jangan memasukkan password sebagai argumen, variabel lingkungan, atau bagian dari perintah build.
+
+Akun dan sesi disimpan di `dashboard_admins` serta `dashboard_sessions`. Kedua tabel tidak tersedia di pratinjau database. Login memakai nama akun dan password dari skrip. Akun Telegram dikelola terpisah. Perubahan ini mengakhiri sesi dari versi lama.
 
 ## 3. Periksa dashboard dan daftarkan bot
 
@@ -68,7 +77,7 @@ Perintah antrean untuk menyalakan pompa, mengaktifkan override atau membuka kunc
 
 ## Diagnosis cepat
 
-- **Login ditolak** — periksa kredensial dan panjang `SESSION_SECRET`, lalu redeploy. Untuk lokal, isi `backend/.env` berdasarkan `backend/.env.example` dan buka `http://localhost:3001` setelah `npm start`.
+- **Login ditolak** — pastikan akun sudah dibuat pada database yang sama dengan API. Untuk lokal, isi `backend/.env` berdasarkan `backend/.env.example` dan buka `http://localhost:3001` setelah `npm start`.
 - **Bot tidak merespons** — periksa domain produksi, token, rahasia dan status webhook. Hentikan polling lain untuk bot yang sama.
 - **Data tertunda** — periksa koneksi Wi-Fi, URL ingest dan kecocokan kunci perangkat. Setelah 30 detik tanpa data baru, animasi aliran berhenti dan dashboard menandai data terakhir sebagai tertunda.
 - **Database putus** — periksa `DATABASE_URL`, koneksi Neon dan izin skema. Tes lokal memakai database sementara dan simulasi Telegram. Periksa kembali layanan nyata setelah deploy.

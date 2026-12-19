@@ -88,3 +88,18 @@ CREATE TABLE IF NOT EXISTS device_commands (
   delivered_at TIMESTAMP NULL,
   INDEX idx_cmd_pending (device_id, status, id)
 );
+
+CREATE TABLE IF NOT EXISTS dashboard_admins (
+  username VARCHAR(64) PRIMARY KEY,
+  password_hash VARCHAR(255) NOT NULL,
+  session_version INT NOT NULL DEFAULT 1,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS dashboard_sessions (
+  token_hash CHAR(64) PRIMARY KEY,
+  username VARCHAR(64) NOT NULL,
+  session_version INT NOT NULL,
+  expires_at_ms BIGINT NOT NULL,
+  FOREIGN KEY (username) REFERENCES dashboard_admins(username) ON DELETE CASCADE
+);

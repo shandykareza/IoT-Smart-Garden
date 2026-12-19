@@ -1,15 +1,15 @@
-const mysql = require("mysql2/promise");
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 require("dotenv").config();
 
 const DEFAULT_DEVICE_ID = process.env.DEVICE_ID || "esp32-irrigation-01";
-const databaseUrl = process.env.DATABASE_URL || "";
+const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
 const isPostgres =
   databaseUrl.startsWith("postgres://") ||
   databaseUrl.startsWith("postgresql://");
 
 let pool = null;
+let neonSql = null;
 let schemaPromise = null;
 
 function convertPlaceholders(sql) {
@@ -17,15 +17,16 @@ function convertPlaceholders(sql) {
   return sql.replace(/\?/g, () => `$${++index}`);
 }
 
-function getPool() {
+function getNeonClient() {
+  if (neonSql) return neonSql;
+  const { neon } = require("@neondatabase/serverless");
+  neonSql = neon(databaseUrl, { fullResults: true });
+  return neonSql;
+}
+
+function getMysqlPool() {
   if (pool) return pool;
-
-  if (isPostgres) {
-    const { Pool } = require("@neondatabase/serverless");
-    pool = new Pool({ connectionString: databaseUrl });
-    return pool;
-  }
-
+  const mysql = require("mysql2/promise");
   pool = mysql.createPool({
     host: process.env.DB_HOST || "127.0.0.1",
     port: Number(process.env.DB_PORT || 3306),
@@ -40,13 +41,12 @@ function getPool() {
 }
 
 async function runRaw(sql, params = []) {
-  const activePool = getPool();
   if (isPostgres) {
     const pgSql = convertPlaceholders(sql);
-    const result = await activePool.query(pgSql, params);
+    const result = await getNeonClient().query(pgSql, params);
     return [result.rows, result];
   }
-  return activePool.query(sql, params);
+  return getMysqlPool().query(sql, params);
 }
 
 async function ensureSchema() {
@@ -208,6 +208,22 @@ async function ensureSchema() {
           )`,
         ];
 
+    // Authentication tables stay outside the dashboard's table preview allowlist.
+    statements.push(
+      `CREATE TABLE IF NOT EXISTS dashboard_admins (
+        username VARCHAR(64) PRIMARY KEY,
+        password_hash VARCHAR(255) NOT NULL,
+        session_version INT NOT NULL DEFAULT 1,
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+      )`,
+      `CREATE TABLE IF NOT EXISTS dashboard_sessions (
+        token_hash CHAR(64) PRIMARY KEY,
+        username VARCHAR(64) NOT NULL,
+        session_version INT NOT NULL,
+        expires_at_ms BIGINT NOT NULL,
+        FOREIGN KEY (username) REFERENCES dashboard_admins(username) ON DELETE CASCADE
+      )`,
+    );
     for (const stmt of statements) {
       const hasDeviceParam = stmt.includes("VALUES (?,");
       await runRaw(stmt, hasDeviceParam ? [DEFAULT_DEVICE_ID] : []);
@@ -225,8 +241,16 @@ async function query(sql, params = []) {
   return runRaw(sql, params);
 }
 
+async function close() {
+  if (pool) await pool.end();
+  pool = null;
+  neonSql = null;
+  schemaPromise = null;
+}
+
 module.exports = {
   query,
+  close,
   ensureSchema,
   isPostgres,
   engineName: isPostgres ? "PostgreSQL (Neon)" : "MySQL (Laragon)",

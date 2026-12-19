@@ -22,7 +22,9 @@ const db = {
   isPostgres: true,
   async query(sql, p = []) {
     const statement = mem.prepare(sql.replace(/(\w+)::date/g, "DATE($1)"));
-    return [statement.all(...p)];
+    const rows = statement.all(...p);
+    const { n } = mem.prepare("SELECT changes() AS n").get();
+    return [rows, { rowCount: n }];
   },
 };
 function override(path, value) {
@@ -36,9 +38,6 @@ override(
 );
 Object.assign(process.env, {
   VERCEL: "1",
-  ADMIN_USERNAME: "example",
-  ADMIN_PASSWORD: randomUUID(),
-  SESSION_SECRET: randomUUID(),
   TELEGRAM_WEBHOOK_SECRET: randomUUID(),
   TELEGRAM_BOT_TOKEN: "example",
   TELEGRAM_SUPERADMIN_CHAT_ID: "100001",
@@ -51,6 +50,7 @@ tg.callApi = async (method, data) => {
   sent.push([method, data]);
   return {};
 };
+const { provisionAdmin } = require("../backend/services/authService");
 const app = require("../api/index.js");
 test("Vercel dashboard, Telegram registration, permissions and device delivery", async (t) => {
   const server = app.listen(0, "127.0.0.1");
@@ -101,11 +101,34 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   await req("/control", 401, { pump_on: true });
   await req("/ingest", 401, {});
   await req("/telegram/webhook", 401, {});
+  const password = randomUUID();
+  const credentials = { username: "example", password };
+  await req("/auth/login", 401, credentials);
+  await assert.rejects(
+    provisionAdmin("create", "example", "short"),
+    RangeError,
+  );
+  await provisionAdmin("create", "example", password);
+  await assert.rejects(
+    provisionAdmin("create", "example", randomUUID()),
+    /UNIQUE|sudah ada/,
+  );
+  const { password_hash: hash } = mem
+    .prepare("SELECT password_hash FROM dashboard_admins")
+    .get();
+  assert(hash.startsWith("scrypt-") && !hash.includes(password));
   await req("/auth/login", 401, { username: "example", password: "wrong" });
-  await req("/auth/login", 200, {
-    username: "example",
-    password: process.env.ADMIN_PASSWORD,
-  });
+  const loggedIn = await req("/auth/login", 200, credentials);
+  assert.deepEqual(loggedIn.user, { username: "example", role: "superadmin" });
+  const issued = cookie;
+  assert.equal(issued.split("=")[1].length, 64);
+  const stored = mem.prepare("SELECT token_hash FROM dashboard_sessions").get();
+  assert(stored.token_hash !== issued.split("=")[1]);
+  const preview = await req("/database/status?table=dashboard_admins");
+  assert(!Object.hasOwn(preview.tables, "dashboard_admins"));
+  assert(!JSON.stringify(preview).includes(hash));
+  assert(!Object.hasOwn(preview.tables, "dashboard_sessions"));
+  assert.equal((await req("/status")).authenticated, true);
   assert((await req("/auth/me")).authenticated);
   await req("/control", 400, { pump_on: "false" });
   await req("/telegram/users", 400, { chat_id: "-99999", role: "operator" });
@@ -222,11 +245,20 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   assert.equal((await req("/sessions")).length, 1);
   await req("/auth/logout", 200, {});
   assert.equal((await req("/auth/me")).authenticated, false);
-  process.env.SESSION_SECRET = "";
-  await req("/auth/login", 503, {
-    username: "example",
-    password: process.env.ADMIN_PASSWORD,
-  });
+  cookie = issued;
+  await req("/telegram/users", 401);
+  await req("/auth/login", 200, credentials);
+  mem.exec("UPDATE dashboard_sessions SET expires_at_ms=0");
+  assert.equal((await req("/auth/me")).authenticated, false);
+  await req("/auth/login", 200, credentials);
+  const changed = randomUUID();
+  await provisionAdmin("reset", "example", changed);
+  await req("/control", 401, { pump_on: true });
+  assert.equal((await req("/auth/me")).authenticated, false);
+  await req("/auth/login", 401, credentials);
+  await req("/auth/login", 200, { username: "example", password: changed });
+  await req("/auth/logout", 200, {});
+  await assert.rejects(provisionAdmin("reset", "absent", changed), RangeError);
   process.env.TELEGRAM_WEBHOOK_SECRET = "";
   await req("/telegram/webhook", 401, {});
   process.env.DEVICE_API_KEY = "";

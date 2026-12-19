@@ -70,7 +70,7 @@ telegramService.registerCommandHandler(async (baseCmd, user) => {
 
 class IrrigationController {
   getAuthMe(req, res) {
-    const session = authService.getSession(req);
+    const session = req.adminSession;
     res.json({
       authenticated: Boolean(session),
       user: session,
@@ -78,26 +78,31 @@ class IrrigationController {
     });
   }
 
-  login(req, res) {
-    const { username, password } = req.body || {};
-    if (!authService.isConfigured())
-      return res.status(503).json({
-        error:
-          "Atur ADMIN_PASSWORD dan SESSION_SECRET pada server sebelum masuk.",
-      });
-    if (!authService.validateCredentials(username, password)) {
+  async login(req, res) {
+    try {
+      const user = await authService.login(req, res);
+      if (!user) {
+        return res
+          .status(401)
+          .json({ error: "Username atau password Superadmin salah." });
+      }
+      res.json({ ok: true, user });
+    } catch (err) {
+      console.error("[AUTH] Login failed:", err.message);
       res
-        .status(401)
-        .json({ error: "Username atau password Superadmin salah." });
-      return;
+        .status(503)
+        .json({ error: "Login tidak tersedia. Periksa koneksi database." });
     }
-    authService.setSessionCookie(req, res, username);
-    res.json({ ok: true, user: { username, role: "superadmin" } });
   }
 
-  logout(req, res) {
-    authService.clearSessionCookie(res);
-    res.json({ ok: true });
+  async logout(req, res) {
+    try {
+      await authService.logout(req, res);
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("[AUTH] Logout failed:", err.message);
+      res.status(503).json({ error: "Gagal mengakhiri sesi. Coba lagi." });
+    }
   }
 
   async getStatus(req, res) {
@@ -133,7 +138,7 @@ class IrrigationController {
       config,
       stats,
       telegram: telegramSummary,
-      authenticated: Boolean(authService.getSession(req)),
+      authenticated: Boolean(req.adminSession),
       server_time: new Date().toISOString(),
     });
   }
@@ -571,7 +576,7 @@ class IrrigationController {
   async getDatabaseStatus(req, res) {
     try {
       const table = String(req.query.table || "irrigation_events");
-      if (table === "telegram_users" && !authService.getSession(req))
+      if (table === "telegram_users" && !req.adminSession)
         return res
           .status(401)
           .json({ error: "Masuk untuk melihat pengguna Telegram." });
