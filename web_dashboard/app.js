@@ -82,6 +82,13 @@ const state = {
   dbTable: "irrigation_events",
   streamLive: false,
   eventSource: null,
+  mqttWs: null,
+  mqttLive: false,
+  mqttPingTimer: null,
+  mqttRetryTimer: null,
+  mqttRetryMs: 1500,
+  pollTick: 0,
+  lastChartPushAt: 0,
   range: 60,
   recent: [],
   users: null,
@@ -710,8 +717,16 @@ async function fetchStatus() {
     showPageError(`Server tidak merespons (${err.message}).`);
   }
   state.statusBusy = false;
-  if (state.runtime === "local" && state.online && !state.eventSource)
+  if (state.runtime === "local" && state.online && !state.eventSource) {
     connectStream();
+  } else if (
+    state.runtime === "vercel" &&
+    state.online &&
+    !state.mqttWs &&
+    !state.mqttRetryTimer
+  ) {
+    connectMqttLive();
+  }
   renderAll();
 }
 
@@ -749,9 +764,15 @@ function renderConnection() {
   els["top-conn-label"].textContent = label;
   let runtime = NO_DATA;
   if (state.online) {
-    if (state.runtime === "vercel") runtime = "Vercel Cloud";
-    else
+    if (state.runtime === "vercel") {
+      runtime = state.mqttLive ? "Cloud · Live MQTT" : "Vercel · 2 dtk";
+    } else if (state.streamLive) {
+      runtime = state.mqtt?.connected
+        ? "Lokal · Live SSE"
+        : "Lokal · MQTT putus";
+    } else {
       runtime = state.mqtt?.connected ? "Lokal · MQTT" : "Lokal · MQTT putus";
+    }
   }
   els["sb-conn-runtime"].textContent = runtime;
   els["sb-device"].title = `${label} · ${runtime}`;
@@ -2192,6 +2213,9 @@ async function sendControl(payload, okText) {
     if (els["safety-dialog"].open) els["safety-dialog"].close();
     notify(msg);
     announce(okText);
+    window.setTimeout(() => {
+      if (!document.hidden && !state.statusBusy) fetchStatus();
+    }, 600);
   } catch (err) {
     els["override-dialog"].close();
     notify(err.message, "error");
@@ -2650,6 +2674,222 @@ function renderDbPreview(rows) {
 
 /* ---------- Live stream & polling ---------- */
 
+function isLiveStreaming() {
+  return Boolean(state.streamLive || state.mqttLive);
+}
+
+function applyLiveTelemetry(raw) {
+  if (!raw || typeof raw !== "object") return;
+  const prev = state.telemetry;
+  const nowIso = new Date(Date.now() + state.clockOffset).toISOString();
+  const next = {
+    ...prev,
+    ...raw,
+    received_at: raw.received_at || nowIso,
+  };
+  const keyChanged =
+    !prev ||
+    prev.pump_on !== next.pump_on ||
+    prev.safety_locked !== next.safety_locked ||
+    prev.mode !== next.mode ||
+    prev.soil_status !== next.soil_status ||
+    prev.safety_lock_enabled !== next.safety_lock_enabled ||
+    prev.max_pump_sec !== next.max_pump_sec;
+  const moistureChanged =
+    !prev || Number(prev.moisture_pct) !== Number(next.moisture_pct);
+
+  state.telemetry = next;
+  state.online = true;
+
+  const nowMs = Date.now();
+  if (
+    isNum(next.moisture_pct) &&
+    (keyChanged || moistureChanged || nowMs - state.lastChartPushAt >= 2000)
+  ) {
+    state.lastChartPushAt = nowMs;
+    const sample = {
+      recorded_at: next.received_at,
+      moisture_pct: Number(next.moisture_pct),
+      adc_raw: Number(next.adc_raw ?? 0),
+      soil_status: next.soil_status || "OPTIMAL",
+      pump_on: Boolean(next.pump_on),
+    };
+    const maxLen = Math.max(30, Number(state.range || 60));
+    state.readings = [...state.readings, sample].slice(-maxLen);
+    if (state.view === "overview") {
+      drawChart();
+      renderActivity();
+    }
+  }
+
+  renderConnection();
+  renderOverview();
+  if (state.view === "calibration") renderCalibration();
+
+  if (keyChanged && !state.statusBusy) {
+    window.setTimeout(() => {
+      if (!document.hidden && !state.statusBusy) {
+        fetchStatus();
+        if (state.view === "overview") fetchRecent();
+      }
+    }, 350);
+  }
+}
+
+function encodeMqttLen(n) {
+  const out = [];
+  do {
+    let d = n % 128;
+    n = Math.floor(n / 128);
+    if (n > 0) d |= 128;
+    out.push(d);
+  } while (n > 0);
+  return out;
+}
+
+function encodeMqttStr(str) {
+  const bytes = new TextEncoder().encode(str);
+  return [(bytes.length >> 8) & 255, bytes.length & 255, ...bytes];
+}
+
+function closeMqttLive() {
+  if (state.mqttPingTimer) {
+    window.clearInterval(state.mqttPingTimer);
+    state.mqttPingTimer = null;
+  }
+  if (state.mqttRetryTimer) {
+    window.clearTimeout(state.mqttRetryTimer);
+    state.mqttRetryTimer = null;
+  }
+  if (state.mqttWs) {
+    try {
+      state.mqttWs.onclose = null;
+      state.mqttWs.onerror = null;
+      state.mqttWs.close();
+    } catch {
+      // Ignore close errors.
+    }
+    state.mqttWs = null;
+  }
+  if (state.mqttLive) {
+    state.mqttLive = false;
+    schedulePoll();
+  }
+}
+
+function connectMqttLive() {
+  if (!("WebSocket" in window) || document.hidden) return;
+  const wsUrl = state.mqtt?.ws_url || "wss://broker.hivemq.com:8884/mqtt";
+  const topic =
+    state.mqtt?.topic_telemetry || "iot/smartirrigation/esp32-01/telemetry";
+  closeMqttLive();
+
+  let ws;
+  try {
+    ws = new WebSocket(wsUrl, ["mqtt"]);
+  } catch {
+    return;
+  }
+  ws.binaryType = "arraybuffer";
+  state.mqttWs = ws;
+  const decoder = new TextDecoder();
+
+  const scheduleReconnect = () => {
+    if (state.mqttPingTimer) {
+      window.clearInterval(state.mqttPingTimer);
+      state.mqttPingTimer = null;
+    }
+    state.mqttWs = null;
+    if (state.mqttLive) {
+      state.mqttLive = false;
+      renderConnection();
+      schedulePoll();
+    }
+    if (document.hidden || state.runtime !== "vercel") return;
+    if (state.mqttRetryTimer) window.clearTimeout(state.mqttRetryTimer);
+    const delay = state.mqttRetryMs;
+    state.mqttRetryMs = Math.min(12000, Math.round(state.mqttRetryMs * 1.8));
+    state.mqttRetryTimer = window.setTimeout(() => {
+      state.mqttRetryTimer = null;
+      connectMqttLive();
+    }, delay);
+  };
+
+  ws.onopen = () => {
+    const cid = `sarden-web-${Math.random().toString(16).slice(2, 10)}`;
+    const vh = [0, 4, 77, 81, 84, 84, 4, 2, 0, 30];
+    const pl = encodeMqttStr(cid);
+    ws.send(
+      new Uint8Array([
+        0x10,
+        ...encodeMqttLen(vh.length + pl.length),
+        ...vh,
+        ...pl,
+      ]),
+    );
+  };
+
+  ws.onmessage = (ev) => {
+    const buf = new Uint8Array(ev.data);
+    let pos = 0;
+    while (pos < buf.length) {
+      const header = buf[pos++];
+      const type = header >> 4;
+      let mul = 1;
+      let rem = 0;
+      let byte = 0;
+      do {
+        if (pos >= buf.length) return;
+        byte = buf[pos++];
+        rem += (byte & 127) * mul;
+        mul *= 128;
+      } while ((byte & 128) !== 0);
+      const end = pos + rem;
+      if (end > buf.length) return;
+
+      if (type === 2) {
+        const sub = [0, 1, ...encodeMqttStr(topic), 0];
+        ws.send(new Uint8Array([0x82, ...encodeMqttLen(sub.length), ...sub]));
+      } else if (type === 9) {
+        state.mqttLive = true;
+        state.mqttRetryMs = 1500;
+        renderConnection();
+        schedulePoll();
+        if (state.mqttPingTimer) window.clearInterval(state.mqttPingTimer);
+        state.mqttPingTimer = window.setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(new Uint8Array([0xc0, 0x00]));
+          }
+        }, 20000);
+      } else if (type === 3) {
+        const tlen = (buf[pos] << 8) | buf[pos + 1];
+        let pStart = pos + 2 + tlen;
+        if (((header >> 1) & 3) > 0) pStart += 2;
+        if (pStart <= end) {
+          try {
+            const payload = JSON.parse(
+              decoder.decode(buf.subarray(pStart, end)),
+            );
+            applyLiveTelemetry(payload);
+          } catch {
+            // Ignore malformed JSON frames.
+          }
+        }
+      }
+      pos = end;
+    }
+  };
+
+  ws.onerror = () => {
+    try {
+      ws.close();
+    } catch {
+      // Ignore close errors.
+    }
+  };
+  ws.onclose = scheduleReconnect;
+}
+
 function connectStream() {
   if (!("EventSource" in window)) return;
   if (state.eventSource) state.eventSource.close();
@@ -2658,22 +2898,19 @@ function connectStream() {
 
   es.addEventListener("open", () => {
     state.streamLive = true;
+    renderConnection();
     schedulePoll();
   });
   es.addEventListener("error", () => {
     if (state.streamLive) {
       state.streamLive = false;
+      renderConnection();
       schedulePoll();
     }
   });
   es.addEventListener("telemetry", (ev) => {
     try {
-      const data = JSON.parse(ev.data);
-      state.telemetry = { ...state.telemetry, ...data };
-      state.online = true;
-      renderConnection();
-      renderOverview();
-      if (state.view === "calibration") renderCalibration();
+      applyLiveTelemetry(JSON.parse(ev.data));
     } catch {
       // Ignore malformed frames.
     }
@@ -2699,7 +2936,7 @@ function connectStream() {
 
 function schedulePoll() {
   if (state.pollTimer) window.clearInterval(state.pollTimer);
-  const every = state.streamLive ? 10000 : 5000;
+  const every = isLiveStreaming() ? 8000 : 2000;
   state.pollTimer = window.setInterval(() => {
     if (!state.statusBusy) refreshLive();
   }, every);
@@ -2847,18 +3084,26 @@ function bindStudio() {
     }),
   );
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) refreshLive();
+    if (!document.hidden) {
+      if (state.runtime === "vercel" && !state.mqttWs) connectMqttLive();
+      refreshLive(true);
+    }
   });
 }
-function refreshLive() {
+function refreshLive(full = false) {
   if (document.hidden) return;
+  state.pollTick++;
   fetchStatus();
-  if (state.view === "overview") {
-    fetchReadings();
+  const syncDetails = full || isLiveStreaming() || state.pollTick % 3 === 1;
+  if (state.view === "overview" && syncDetails) {
+    if (full || !isLiveStreaming() || state.readings.length === 0)
+      fetchReadings();
     fetchRecent();
   }
-  if (state.view === "telegram" && canAdmin()) fetchTelegramUsers(true);
-  if (state.view === "accounts" && canAdmin()) fetchAccounts(true);
+  if (state.view === "telegram" && canAdmin() && syncDetails)
+    fetchTelegramUsers(true);
+  if (state.view === "accounts" && canAdmin() && syncDetails)
+    fetchAccounts(true);
 }
 
 /* ---------- Akun & Password ---------- */
@@ -3306,7 +3551,7 @@ function bindEvents() {
     showView(state.view);
   });
   els["btn-refresh-overview"].addEventListener("click", () => {
-    refreshLive();
+    refreshLive(true);
   });
 
   // Pump controls

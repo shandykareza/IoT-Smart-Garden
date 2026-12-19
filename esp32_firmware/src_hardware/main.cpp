@@ -33,20 +33,27 @@ const char* DEVICE_ID = "esp32-irrigation-01";
 const char* TOPIC_TELEMETRY = "iot/smartirrigation/esp32-01/telemetry";
 const char* TOPIC_CONTROL = "iot/smartirrigation/esp32-01/control";
 
-constexpr unsigned long SENSOR_INTERVAL_MS = 500;
-constexpr unsigned long TELEMETRY_INTERVAL_MS = 1000;
-constexpr unsigned long CLOUD_SYNC_INTERVAL_MS = 5000;
+constexpr unsigned long SENSOR_INTERVAL_MS = 250;
+constexpr unsigned long TELEMETRY_INTERVAL_MS = 500;
+constexpr unsigned long CLOUD_SYNC_INTERVAL_MS = 1500;
 constexpr unsigned long SERIAL_LOG_INTERVAL_MS = 3000;
 constexpr unsigned long THINGSPEAK_INTERVAL_MS = 20000;
 constexpr unsigned long WIFI_RETRY_INTERVAL_MS = 10000;
-constexpr unsigned long MQTT_RETRY_INTERVAL_MS = 5000;
-constexpr int ADC_SAMPLE_COUNT = 32;
-constexpr int ADC_TRIM_EACH_SIDE = 6;
+constexpr unsigned long MQTT_RETRY_INTERVAL_MS = 3000;
+constexpr int ADC_SAMPLE_COUNT = 16;
+constexpr int ADC_TRIM_EACH_SIDE = 3;
 
 Adafruit_SH1106G oled(OLED_WIDTH, OLED_HEIGHT, &Wire, -1);
 Preferences prefs;
 WiFiClient mqttNetClient;
 PubSubClient mqtt(mqttNetClient);
+WiFiClientSecure cloudTlsClient;
+WiFiClient cloudPlainClient;
+HTTPClient cloudHttp;
+bool cloudHttpReady = false;
+int lastSentMoisturePct = -1;
+bool lastSentPumpOn = false;
+bool lastSentLocked = false;
 
 bool oledReady = false;
 bool calibrationMode = false;
@@ -109,7 +116,7 @@ void readSensorFiltered(int& outAdc, int& outMv) {
   for (int i = 0; i < ADC_SAMPLE_COUNT; i++) {
     samples[i] = analogRead(SOIL_ADC_PIN);
     mvSum += analogReadMilliVolts(SOIL_ADC_PIN);
-    delay(2);
+    delay(1);
   }
 
   for (int i = 1; i < ADC_SAMPLE_COUNT; i++) {
@@ -132,7 +139,7 @@ void readSensorFiltered(int& outAdc, int& outMv) {
   if (filteredAdc < 0.0f) {
     filteredAdc = static_cast<float>(trimmedAdc);
   } else {
-    filteredAdc = (0.35f * trimmedAdc) + (0.65f * filteredAdc);
+    filteredAdc = (0.55f * trimmedAdc) + (0.45f * filteredAdc);
   }
 
   outAdc = static_cast<int>(filteredAdc + 0.5f);
@@ -274,45 +281,70 @@ String buildTelemetryJson() {
 void publishMqttTelemetry() {
   if (!mqtt.connected()) return;
   String json = buildTelemetryJson();
-  mqtt.publish(TOPIC_TELEMETRY, json.c_str(), json.length());
+  if (mqtt.publish(TOPIC_TELEMETRY, json.c_str(), json.length())) {
+    lastSentMoisturePct = currentMoisturePct;
+    lastSentPumpOn = pumpOn;
+    lastSentLocked = safetyLocked;
+  }
 }
 
 void syncCloudIngest() {
   String url = String(CLOUD_API_URL);
   if (url.isEmpty() || WiFi.status() != WL_CONNECTED) return;
 
-  HTTPClient http;
-  WiFiClientSecure tlsClient;
-  WiFiClient plainClient;
-
-  bool started = false;
-  if (url.startsWith("https://")) {
-    tlsClient.setInsecure();
-    started = http.begin(tlsClient, url);
-  } else {
-    started = http.begin(plainClient, url);
+  mqtt.loop();
+  if (!cloudHttpReady) {
+    cloudHttp.setReuse(true);
+    cloudHttp.setConnectTimeout(2500);
+    cloudHttp.setTimeout(2500);
+    if (url.startsWith("https://")) {
+      cloudHttpReady = cloudHttp.begin(cloudTlsClient, url);
+    } else {
+      cloudHttpReady = cloudHttp.begin(cloudPlainClient, url);
+    }
+    if (!cloudHttpReady) return;
   }
-  if (!started) return;
 
-  http.setTimeout(5000);
-  http.addHeader("Content-Type", "application/json");
+  cloudHttp.addHeader("Content-Type", "application/json");
+  cloudHttp.addHeader("Connection", "keep-alive");
   String devKey = String(DEVICE_API_KEY);
   if (!devKey.isEmpty()) {
-    http.addHeader("x-device-key", devKey);
+    cloudHttp.addHeader("x-device-key", devKey);
   }
 
-  int httpCode = http.POST(buildTelemetryJson());
+  int httpCode = cloudHttp.POST(buildTelemetryJson());
+  if (httpCode <= 0) {
+    // Dropped keep-alive socket: close and retry cleanly once next or now.
+    cloudHttp.end();
+    cloudHttpReady = false;
+    if (url.startsWith("https://")) {
+      cloudHttpReady = cloudHttp.begin(cloudTlsClient, url);
+    } else {
+      cloudHttpReady = cloudHttp.begin(cloudPlainClient, url);
+    }
+    if (cloudHttpReady) {
+      cloudHttp.addHeader("Content-Type", "application/json");
+      cloudHttp.addHeader("Connection", "keep-alive");
+      if (!devKey.isEmpty()) cloudHttp.addHeader("x-device-key", devKey);
+      httpCode = cloudHttp.POST(buildTelemetryJson());
+    }
+  }
+
   lastCloudCode = httpCode;
   if (httpCode == 200) {
-    String body = http.getString();
+    String body = cloudHttp.getString();
     JsonDocument resp;
     if (deserializeJson(resp, body) == DeserializationError::Ok) {
       if (resp["command"].is<JsonObject>()) {
         applyRemoteCommand(resp["command"].as<JsonObjectConst>());
+        publishMqttTelemetry();
       }
     }
+  } else if (httpCode <= 0) {
+    cloudHttp.end();
+    cloudHttpReady = false;
   }
-  http.end();
+  mqtt.loop();
 }
 
 bool sendThingSpeakUpdate() {
@@ -613,6 +645,8 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  WiFi.setSleep(false);
+  cloudTlsClient.setInsecure();
   mqtt.setServer(MQTT_BROKER, MQTT_PORT);
   mqtt.setCallback(onMqttMessage);
   mqtt.setBufferSize(1024);
@@ -638,11 +672,15 @@ void loop() {
     renderOled();
   }
 
-  if (forceSync || (now - lastTelemetryMs >= TELEMETRY_INTERVAL_MS)) {
+  bool liveDelta = (currentMoisturePct != lastSentMoisturePct) ||
+                   (pumpOn != lastSentPumpOn) ||
+                   (safetyLocked != lastSentLocked);
+  if (forceSync || liveDelta || (now - lastTelemetryMs >= TELEMETRY_INTERVAL_MS)) {
     lastTelemetryMs = now;
     publishMqttTelemetry();
     if (forceSync) {
       forceSync = false;
+      lastCloudSyncMs = now;
       syncCloudIngest();
     }
   }

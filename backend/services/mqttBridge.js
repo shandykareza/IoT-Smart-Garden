@@ -13,6 +13,7 @@ const mqttState = {
   connected: false,
   mode: isServerless ? "cloud-http" : "mqtt",
   broker_url: process.env.MQTT_BROKER_URL || "mqtt://broker.hivemq.com:1883",
+  ws_url: process.env.MQTT_WS_URL || "wss://broker.hivemq.com:8884/mqtt",
   topic_telemetry: topicTelemetry,
   topic_control: topicControl,
   last_message_at: null,
@@ -61,7 +62,8 @@ function initMqttIfLocal() {
     try {
       const payload = JSON.parse(rawMessage.toString());
       mqttState.last_message_at = new Date().toISOString();
-      const { telemetry, event } = await irrigationService.processTelemetry(payload);
+      const { telemetry, event } =
+        await irrigationService.processTelemetry(payload);
       streamHub.broadcast("telemetry", telemetry);
       if (event) {
         streamHub.broadcast("event", event);

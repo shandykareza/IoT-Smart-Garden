@@ -220,11 +220,18 @@ class IrrigationController {
     let dbError = null;
 
     try {
+      const isSuperadmin = req.adminSession?.role === "superadmin";
       config = await irrigationService.getConfig(DEVICE_ID);
-      stats = await irrigationService.getTodayStats(DEVICE_ID);
-      telemetry =
-        await irrigationService.getLatestTelemetryPersisted(DEVICE_ID);
-      telegramSummary = await telegramService.getUserSummary();
+      const [statsRes, telRes, tgRes] = await Promise.all([
+        irrigationService.getTodayStats(DEVICE_ID),
+        irrigationService.getLatestTelemetryPersisted(DEVICE_ID, config),
+        isSuperadmin
+          ? telegramService.getUserSummary()
+          : Promise.resolve({ total: 0, active: 0, pending: 0, blocked: 0 }),
+      ]);
+      stats = statsRes;
+      telemetry = telRes;
+      telegramSummary = tgRes;
       dbConnected = true;
     } catch (err) {
       dbError = process.env.VERCEL
@@ -301,9 +308,10 @@ class IrrigationController {
       if (event) streamHub.broadcast("event", event);
 
       const deviceId = String(payload.device_id || DEVICE_ID);
-      const pendingCommand =
-        await irrigationService.popPendingCommands(deviceId);
-      const config = await irrigationService.getConfig(deviceId);
+      const [pendingCommand, config] = await Promise.all([
+        irrigationService.popPendingCommands(deviceId),
+        irrigationService.getConfig(deviceId),
+      ]);
 
       res.json({
         ok: true,

@@ -27,7 +27,7 @@ constexpr int OLED_HEIGHT = 64;
 constexpr uint8_t OLED_ADDR = 0x3C;
 
 constexpr unsigned long SENSOR_INTERVAL_MS = 250;
-constexpr unsigned long TELEMETRY_INTERVAL_MS = 1000;
+constexpr unsigned long TELEMETRY_INTERVAL_MS = 500;
 constexpr unsigned long MQTT_RETRY_INTERVAL_MS = 5000;
 constexpr int ADC_SAMPLES = 16;
 

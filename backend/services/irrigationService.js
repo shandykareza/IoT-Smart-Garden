@@ -31,7 +31,10 @@ class IrrigationService {
     };
   }
 
-  async getLatestTelemetryPersisted(deviceId = DEFAULT_DEVICE_ID) {
+  async getLatestTelemetryPersisted(
+    deviceId = DEFAULT_DEVICE_ID,
+    preloadedConfig = null,
+  ) {
     const mem = this.getLatestTelemetry();
     if (
       !process.env.VERCEL &&
@@ -52,7 +55,7 @@ class IrrigationService {
     );
     if (rows.length === 0) return mem;
 
-    const cfg = await this.getConfig(deviceId);
+    const cfg = preloadedConfig || (await this.getConfig(deviceId));
     const r = rows[0];
     const ts = new Date(r.recorded_at).getTime();
     return {
@@ -512,28 +515,28 @@ class IrrigationService {
       ? "created_at::date = CURRENT_DATE"
       : "DATE(created_at) = CURDATE()";
 
-    const [cycleRows] = await db.query(
-      `SELECT COUNT(*) AS cycles_today,
-              COALESCE(SUM(duration_seconds), 0) AS pump_seconds_today
-       FROM pump_sessions
-       WHERE device_id = ? AND ${todayFilterStarted}`,
-      [deviceId],
-    );
-
-    const [readingRows] = await db.query(
-      `SELECT COUNT(*) AS readings_today,
-              ROUND(AVG(moisture_pct)) AS avg_moisture_today
-       FROM telemetry_readings
-       WHERE device_id = ? AND ${todayFilterRecorded}`,
-      [deviceId],
-    );
-
-    const [cutoffRows] = await db.query(
-      `SELECT COUNT(*) AS safety_cutoffs_today
-       FROM irrigation_events
-       WHERE device_id = ? AND event_type = 'SAFETY_CUTOFF' AND ${todayFilterCreated}`,
-      [deviceId],
-    );
+    const [[cycleRows], [readingRows], [cutoffRows]] = await Promise.all([
+      db.query(
+        `SELECT COUNT(*) AS cycles_today,
+                COALESCE(SUM(duration_seconds), 0) AS pump_seconds_today
+         FROM pump_sessions
+         WHERE device_id = ? AND ${todayFilterStarted}`,
+        [deviceId],
+      ),
+      db.query(
+        `SELECT COUNT(*) AS readings_today,
+                ROUND(AVG(moisture_pct)) AS avg_moisture_today
+         FROM telemetry_readings
+         WHERE device_id = ? AND ${todayFilterRecorded}`,
+        [deviceId],
+      ),
+      db.query(
+        `SELECT COUNT(*) AS safety_cutoffs_today
+         FROM irrigation_events
+         WHERE device_id = ? AND event_type = 'SAFETY_CUTOFF' AND ${todayFilterCreated}`,
+        [deviceId],
+      ),
+    ]);
 
     const cycleRow = cycleRows[0] || {};
     const readingRow = readingRows[0] || {};
