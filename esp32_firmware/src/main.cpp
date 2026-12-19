@@ -46,6 +46,7 @@ int cfgWetThreshold = 65;
 int cfgAdcDry = 3600;
 int cfgAdcWet = 600;
 int cfgMaxPumpSec = 30;
+bool cfgSafetyLockEnabled = true;
 int overrideAdc = 2400;
 
 int currentAdc = 0;
@@ -109,6 +110,7 @@ void publishTelemetry() {
   doc["adc_dry"] = cfgAdcDry;
   doc["adc_wet"] = cfgAdcWet;
   doc["max_pump_sec"] = cfgMaxPumpSec;
+  doc["safety_lock_enabled"] = cfgSafetyLockEnabled;
   doc["pump_run_sec"] = getPumpRunSec();
   doc["safety_locked"] = safetyLocked;
   doc["override_active"] = overrideActive;
@@ -147,7 +149,16 @@ void applyControlPayload(const JsonDocument& doc) {
     forcePublish = true;
   }
   if (doc["max_pump_sec"].is<int>()) {
-    cfgMaxPumpSec = constrain(doc["max_pump_sec"].as<int>(), 5, 300);
+    cfgMaxPumpSec = constrain(doc["max_pump_sec"].as<int>(), 5, 3600);
+    forcePublish = true;
+  }
+  if (doc["safety_lock_enabled"].is<bool>() || doc["is_active"].is<bool>()) {
+    cfgSafetyLockEnabled = doc["safety_lock_enabled"].is<bool>()
+                               ? doc["safety_lock_enabled"].as<bool>()
+                               : doc["is_active"].as<bool>();
+    if (!cfgSafetyLockEnabled) {
+      safetyLocked = false;
+    }
     forcePublish = true;
   }
 
@@ -263,7 +274,8 @@ void renderOled() {
 }
 
 void evaluateIrrigationLogic() {
-  if (pumpOn && getPumpRunSec() >= static_cast<unsigned long>(cfgMaxPumpSec)) {
+  if (pumpOn && cfgSafetyLockEnabled && cfgMaxPumpSec > 0 &&
+      getPumpRunSec() >= static_cast<unsigned long>(cfgMaxPumpSec)) {
     safetyLocked = true;
     setPumpState(false, "safety_max_runtime");
     return;

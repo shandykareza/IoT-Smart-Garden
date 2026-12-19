@@ -314,6 +314,7 @@ class IrrigationController {
           adc_dry: Number(config.adc_dry),
           adc_wet: Number(config.adc_wet),
           max_pump_sec: Number(config.max_pump_sec),
+          safety_lock_enabled: Boolean(config.safety_lock_enabled),
         },
       });
     } catch (err) {
@@ -415,9 +416,21 @@ class IrrigationController {
     const adcDry = Number(req.body.adc_dry);
     const adcWet = Number(req.body.adc_wet);
     const maxPumpSec = Number(req.body.max_pump_sec);
+    const rawSafetyEnabled =
+      req.body.safety_lock_enabled !== undefined
+        ? req.body.safety_lock_enabled
+        : req.body.is_active;
+    const safetyLockEnabled =
+      rawSafetyEnabled === undefined ? true : Boolean(rawSafetyEnabled);
     const mode = req.body.mode === "MANUAL" ? "MANUAL" : "AUTO";
 
     const errors = [];
+    if (
+      rawSafetyEnabled !== undefined &&
+      typeof rawSafetyEnabled !== "boolean"
+    ) {
+      errors.push("safety_lock_enabled harus bernilai true atau false.");
+    }
     if (
       !Number.isInteger(dryThreshold) ||
       dryThreshold < 5 ||
@@ -452,8 +465,8 @@ class IrrigationController {
     ) {
       errors.push("ADC kering dan basah tidak boleh sama.");
     }
-    if (!Number.isInteger(maxPumpSec) || maxPumpSec < 5 || maxPumpSec > 300) {
-      errors.push("Batas aman pompa harus 5 sampai 300 detik.");
+    if (!Number.isInteger(maxPumpSec) || maxPumpSec < 5 || maxPumpSec > 3600) {
+      errors.push("Batas aman pompa harus 5 sampai 3600 detik.");
     }
 
     if (errors.length > 0) {
@@ -469,21 +482,23 @@ class IrrigationController {
           adc_dry: adcDry,
           adc_wet: adcWet,
           max_pump_sec: maxPumpSec,
+          safety_lock_enabled: safetyLockEnabled,
           mode,
         },
         DEVICE_ID,
       );
 
-      const dispatch = await dispatchDeviceCommand(
-        {
-          dry_threshold: dryThreshold,
-          wet_threshold: wetThreshold,
-          adc_dry: adcDry,
-          adc_wet: adcWet,
-          max_pump_sec: maxPumpSec,
-        },
-        "dashboard",
-      );
+      const devicePayload = {
+        dry_threshold: dryThreshold,
+        wet_threshold: wetThreshold,
+        adc_dry: adcDry,
+        adc_wet: adcWet,
+        max_pump_sec: maxPumpSec,
+        safety_lock_enabled: safetyLockEnabled,
+      };
+      if (!safetyLockEnabled) devicePayload.reset_safety = true;
+
+      const dispatch = await dispatchDeviceCommand(devicePayload, "dashboard");
 
       res.json({
         saved,
@@ -507,7 +522,13 @@ class IrrigationController {
       command.mode = normalized;
     }
 
-    for (const key of ["pump_on", "reset_safety", "override_active"]) {
+    for (const key of [
+      "pump_on",
+      "reset_safety",
+      "override_active",
+      "safety_lock_enabled",
+      "is_active",
+    ]) {
       if (body[key] !== undefined && typeof body[key] !== "boolean") {
         return res
           .status(400)
@@ -516,6 +537,24 @@ class IrrigationController {
     }
     if (body.pump_on !== undefined) command.pump_on = body.pump_on;
     if (body.reset_safety === true) command.reset_safety = true;
+
+    const nextSafetyEnabled =
+      body.safety_lock_enabled !== undefined
+        ? body.safety_lock_enabled
+        : body.is_active;
+    if (nextSafetyEnabled !== undefined) {
+      command.safety_lock_enabled = nextSafetyEnabled;
+      if (!nextSafetyEnabled) command.reset_safety = true;
+    }
+    if (body.max_pump_sec !== undefined) {
+      const maxSec = Number(body.max_pump_sec);
+      if (!Number.isInteger(maxSec) || maxSec < 5 || maxSec > 3600) {
+        return res.status(400).json({
+          error: "max_pump_sec harus bilangan bulat 5 sampai 3600 detik.",
+        });
+      }
+      command.max_pump_sec = maxSec;
+    }
 
     if (body.override_active !== undefined) {
       command.override_active = Boolean(body.override_active);
@@ -558,7 +597,38 @@ class IrrigationController {
         );
       }
 
-      res.json({ ok: true, delivery: dispatch.via, command });
+      let savedConfig = null;
+      if (
+        command.safety_lock_enabled !== undefined ||
+        command.max_pump_sec !== undefined
+      ) {
+        const currentCfg = await irrigationService.getConfig(DEVICE_ID);
+        savedConfig = await irrigationService.saveConfig(
+          {
+            dry_threshold: currentCfg.dry_threshold,
+            wet_threshold: currentCfg.wet_threshold,
+            adc_dry: currentCfg.adc_dry,
+            adc_wet: currentCfg.adc_wet,
+            max_pump_sec:
+              command.max_pump_sec !== undefined
+                ? command.max_pump_sec
+                : currentCfg.max_pump_sec,
+            safety_lock_enabled:
+              command.safety_lock_enabled !== undefined
+                ? command.safety_lock_enabled
+                : currentCfg.safety_lock_enabled,
+            mode: command.mode || currentCfg.mode,
+          },
+          DEVICE_ID,
+        );
+      }
+
+      res.json({
+        ok: true,
+        delivery: dispatch.via,
+        command,
+        ...(savedConfig ? { config: savedConfig } : {}),
+      });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

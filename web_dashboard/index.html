@@ -1276,6 +1276,15 @@
                     >Nonaktif</span
                   >
                 </button>
+                <button type="button" class="link-row" id="btn-open-safety">
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#i-shield" />
+                  </svg>
+                  <span>Kunci Pengaman</span>
+                  <span class="chip" id="safety-cfg-chip" data-tone="accent"
+                    >Aktif · 30 dtk</span
+                  >
+                </button>
               </article>
 
               <!-- KPI -->
@@ -1954,7 +1963,7 @@
                         id="cfg-max-pump"
                         class="mono"
                         min="5"
-                        max="300"
+                        max="3600"
                         required
                       />
                     </div>
@@ -1968,6 +1977,27 @@
                         >–</span
                       >
                     </div>
+                  </div>
+                  <div class="policy-row">
+                    <span class="policy-text">
+                      <strong id="cfg-safety-label"
+                        >Kunci Pengaman Pompa</strong
+                      >
+                      <span class="muted" id="cfg-safety-state"
+                        >Aktif · Matikan &amp; kunci pompa saat batas
+                        tercapai</span
+                      >
+                    </span>
+                    <button
+                      type="button"
+                      id="btn-cfg-safety-toggle"
+                      class="switch"
+                      role="switch"
+                      aria-checked="true"
+                      aria-labelledby="cfg-safety-label"
+                    >
+                      <span class="switch-knob" aria-hidden="true"></span>
+                    </button>
                   </div>
                   <div class="form-foot">
                     <button
@@ -2760,6 +2790,106 @@
           Kirim ke ESP32
         </button>
       </div>
+    </dialog>
+
+    <dialog id="safety-dialog" class="modal" aria-labelledby="safety-title">
+      <form id="safety-form" class="form" novalidate>
+        <div class="modal-head">
+          <span class="modal-icon" data-tone="accent" aria-hidden="true"
+            ><svg width="18" height="18"><use href="#i-shield" /></svg
+          ></span>
+          <div>
+            <h2 id="safety-title" class="modal-title">Kunci Pengaman Pompa</h2>
+            <p class="modal-desc">
+              Aktifkan atau matikan batas durasi otomatis pompa pada ESP32.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="icon-btn modal-x-inline"
+            id="safety-close"
+            aria-label="Tutup pengaturan kunci pengaman"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-close" />
+            </svg>
+          </button>
+        </div>
+        <div id="safety-error" class="form-alert" role="alert" hidden>
+          <svg width="16" height="16" aria-hidden="true">
+            <use href="#i-alert" />
+          </svg>
+          <span id="safety-error-text"></span>
+        </div>
+        <div class="policy-row">
+          <span class="policy-text">
+            <strong id="safety-toggle-label">Status Kunci Pengaman</strong>
+            <span class="muted" id="safety-toggle-state"
+              >Aktif · Mengunci pompa saat batas durasi tercapai</span
+            >
+          </span>
+          <button
+            type="button"
+            id="btn-safety-toggle"
+            class="switch"
+            role="switch"
+            aria-checked="true"
+            aria-labelledby="safety-toggle-label"
+          >
+            <span class="switch-knob" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="field">
+          <label for="safety-max-sec">Batas Durasi Pompa (5–3600 detik)</label>
+          <input
+            type="number"
+            id="safety-max-sec"
+            class="mono"
+            min="5"
+            max="3600"
+            value="30"
+            required
+          />
+        </div>
+        <div class="btn-row" role="group" aria-label="Preset durasi pengaman">
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            data-safety-sec="30"
+          >
+            30 dtk
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            data-safety-sec="60"
+          >
+            60 dtk
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            data-safety-sec="120"
+          >
+            2 mnt
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm btn-outline"
+            data-safety-sec="300"
+          >
+            5 mnt
+          </button>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="safety-cancel" class="btn btn-outline">
+            Batal
+          </button>
+          <button type="submit" id="btn-apply-safety" class="btn btn-primary">
+            Simpan &amp; Kirim
+          </button>
+        </div>
+      </form>
     </dialog>
 
     <dialog

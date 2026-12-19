@@ -368,7 +368,22 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   });
   assert.equal(opLogin.user.role, "operator");
   await req("/control", 200, { mode: "AUTO" });
-  await req(
+  const safetyOff = await req("/control", 200, {
+    safety_lock_enabled: false,
+    max_pump_sec: 120,
+  });
+  assert.equal(safetyOff.command.safety_lock_enabled, false);
+  assert.equal(safetyOff.command.reset_safety, true);
+  assert.equal(safetyOff.command.max_pump_sec, 120);
+  assert.equal(safetyOff.config.safety_lock_enabled, false);
+  assert.equal(safetyOff.config.max_pump_sec, 120);
+  const ingestSafety = await req("/ingest", 200, sample, device);
+  assert.equal(ingestSafety.command.safety_lock_enabled, false);
+  assert.equal(ingestSafety.command.max_pump_sec, 120);
+  assert.equal(ingestSafety.config.safety_lock_enabled, false);
+  await req("/control", 400, { safety_lock_enabled: "false" });
+  await req("/control", 400, { max_pump_sec: 9999 });
+  const cfgOn = await req(
     "/config",
     200,
     {
@@ -376,12 +391,15 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
       wet_threshold: 55,
       adc_dry: 3318,
       adc_wet: 1149,
-      max_pump_sec: 30,
+      max_pump_sec: 600,
+      safety_lock_enabled: true,
       mode: "AUTO",
     },
     {},
     "PUT",
   );
+  assert.equal(cfgOn.saved.safety_lock_enabled, true);
+  assert.equal(cfgOn.saved.max_pump_sec, 600);
   await req("/telegram/users", 403);
   await req("/accounts", 403);
   await req("/database/status?table=telegram_users", 403);

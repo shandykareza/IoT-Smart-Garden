@@ -67,6 +67,7 @@ class IrrigationService {
       adc_dry: Number(cfg.adc_dry),
       adc_wet: Number(cfg.adc_wet),
       max_pump_sec: Number(cfg.max_pump_sec),
+      safety_lock_enabled: Boolean(cfg.safety_lock_enabled),
       pump_run_sec: db.isPostgres ? r.pump_run_sec : mem?.pump_run_sec,
       uptime_sec: db.isPostgres ? r.uptime_sec : mem?.uptime_sec,
       safety_locked: Boolean(r.safety_locked),
@@ -134,6 +135,10 @@ class IrrigationService {
       adc_dry: Number(payload.adc_dry ?? 3318),
       adc_wet: Number(payload.adc_wet ?? 1149),
       max_pump_sec: Number(payload.max_pump_sec ?? 30),
+      safety_lock_enabled:
+        payload.safety_lock_enabled !== undefined
+          ? Boolean(payload.safety_lock_enabled)
+          : true,
       pump_run_sec: Number(payload.pump_run_sec ?? 0),
       safety_locked: safetyLocked,
       override_active: overrideActive,
@@ -402,48 +407,72 @@ class IrrigationService {
     return merged;
   }
 
+  normalizeConfigRow(row) {
+    if (!row) return null;
+    return {
+      ...row,
+      dry_threshold: Number(row.dry_threshold),
+      wet_threshold: Number(row.wet_threshold),
+      adc_dry: Number(row.adc_dry),
+      adc_wet: Number(row.adc_wet),
+      max_pump_sec: Number(row.max_pump_sec),
+      safety_lock_enabled:
+        row.safety_lock_enabled === undefined ||
+        row.safety_lock_enabled === null
+          ? true
+          : Boolean(Number(row.safety_lock_enabled)),
+    };
+  }
+
   async getConfig(deviceId = DEFAULT_DEVICE_ID) {
     const [rows] = await db.query(
       "SELECT * FROM device_config WHERE device_id = ? LIMIT 1",
       [deviceId],
     );
-    if (rows.length > 0) return rows[0];
+    if (rows.length > 0) return this.normalizeConfigRow(rows[0]);
 
     const sql = db.isPostgres
-      ? `INSERT INTO device_config (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, mode)
-         VALUES (?, 40, 55, 3318, 1149, 30, 'AUTO') ON CONFLICT (device_id) DO NOTHING`
-      : `INSERT IGNORE INTO device_config (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, mode)
-         VALUES (?, 40, 55, 3318, 1149, 30, 'AUTO')`;
+      ? `INSERT INTO device_config (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, safety_lock_enabled, mode)
+         VALUES (?, 40, 55, 3318, 1149, 30, 1, 'AUTO') ON CONFLICT (device_id) DO NOTHING`
+      : `INSERT IGNORE INTO device_config (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, safety_lock_enabled, mode)
+         VALUES (?, 40, 55, 3318, 1149, 30, 1, 'AUTO')`;
     await db.query(sql, [deviceId]);
     const [created] = await db.query(
       "SELECT * FROM device_config WHERE device_id = ? LIMIT 1",
       [deviceId],
     );
-    return created[0];
+    return this.normalizeConfigRow(created[0]);
   }
 
   async saveConfig(nextCfg, deviceId = DEFAULT_DEVICE_ID) {
+    const safetyEnabled =
+      nextCfg.safety_lock_enabled === undefined
+        ? true
+        : Boolean(nextCfg.safety_lock_enabled);
+    const safetyInt = safetyEnabled ? 1 : 0;
     const sql = db.isPostgres
       ? `INSERT INTO device_config
-          (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, mode, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, NOW())
+          (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, safety_lock_enabled, mode, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())
          ON CONFLICT (device_id) DO UPDATE SET
            dry_threshold = EXCLUDED.dry_threshold,
            wet_threshold = EXCLUDED.wet_threshold,
            adc_dry = EXCLUDED.adc_dry,
            adc_wet = EXCLUDED.adc_wet,
            max_pump_sec = EXCLUDED.max_pump_sec,
+           safety_lock_enabled = EXCLUDED.safety_lock_enabled,
            mode = EXCLUDED.mode,
            updated_at = NOW()`
       : `INSERT INTO device_config
-          (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, mode)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+          (device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, safety_lock_enabled, mode)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            dry_threshold = VALUES(dry_threshold),
            wet_threshold = VALUES(wet_threshold),
            adc_dry = VALUES(adc_dry),
            adc_wet = VALUES(adc_wet),
            max_pump_sec = VALUES(max_pump_sec),
+           safety_lock_enabled = VALUES(safety_lock_enabled),
            mode = VALUES(mode)`;
 
     await db.query(sql, [
@@ -453,10 +482,14 @@ class IrrigationService {
       nextCfg.adc_dry,
       nextCfg.adc_wet,
       nextCfg.max_pump_sec,
+      safetyInt,
       nextCfg.mode,
     ]);
 
-    const detail = `Ambang ${nextCfg.dry_threshold}%-${nextCfg.wet_threshold}%, ADC kering ${nextCfg.adc_dry}, basah ${nextCfg.adc_wet}, batas aman ${nextCfg.max_pump_sec} dtk.`;
+    const safetyDetail = safetyEnabled
+      ? `batas aman ${nextCfg.max_pump_sec} dtk`
+      : "kunci pengaman nonaktif";
+    const detail = `Ambang ${nextCfg.dry_threshold}%-${nextCfg.wet_threshold}%, ADC kering ${nextCfg.adc_dry}, basah ${nextCfg.adc_wet}, ${safetyDetail}.`;
     await this.logEvent(
       deviceId,
       "CONFIG_UPDATE",

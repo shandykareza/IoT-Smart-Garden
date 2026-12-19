@@ -69,6 +69,7 @@ const state = {
     adc_dry: 3318,
     adc_wet: 1149,
     max_pump_sec: 30,
+    safety_lock_enabled: true,
     mode: "AUTO",
   },
   configDirty: false,
@@ -215,6 +216,10 @@ function activeCfg() {
     adc_dry: Number(t?.adc_dry ?? c.adc_dry),
     adc_wet: Number(t?.adc_wet ?? c.adc_wet),
     max_pump_sec: Number(t?.max_pump_sec ?? c.max_pump_sec),
+    safety_lock_enabled:
+      t?.safety_lock_enabled !== undefined
+        ? Boolean(t.safety_lock_enabled)
+        : c.safety_lock_enabled !== false,
     mode: t?.mode ?? c.mode ?? "AUTO",
   };
 }
@@ -517,6 +522,7 @@ function updateAuthUI() {
   }
   if (!isControl) {
     els["override-dialog"].close();
+    if (els["safety-dialog"].open) els["safety-dialog"].close();
   }
 
   els["pump-lock-chip"].hidden = isControl;
@@ -789,6 +795,7 @@ function renderOverview() {
   renderGauge(t, cfg);
 
   // Pump
+  const safetyOn = cfg.safety_lock_enabled !== false;
   const maxSec = cfg.max_pump_sec;
   const runSec = t ? Number(t.pump_run_sec || 0) : 0;
   const pumpOn = Boolean(t && t.pump_on);
@@ -809,16 +816,22 @@ function renderOverview() {
     stateEl.textContent = "MATI";
     stateEl.dataset.tone = "muted";
   }
-  els["p-run"].textContent =
-    `${!t ? NO_DATA : locked ? maxSec : runSec} / ${maxSec} dtk`;
+  els["p-run"].textContent = safetyOn
+    ? `${!t ? NO_DATA : locked ? maxSec : runSec} / ${maxSec} dtk`
+    : `${!t ? NO_DATA : runSec} dtk · Tanpa batas`;
   const tickCount = 56;
   const filled = locked
     ? tickCount
-    : maxSec > 0
+    : safetyOn && maxSec > 0
       ? Math.min(tickCount, Math.round((runSec / maxSec) * tickCount))
-      : 0;
+      : !safetyOn && pumpOn
+        ? Math.min(
+            tickCount,
+            Math.max(4, Math.round((runSec / 60) * tickCount)),
+          )
+        : 0;
   renderTicks(els["p-ticks"], tickCount, filled, (i, n) =>
-    locked ? "down" : i / n >= 0.75 ? "warn" : "accent",
+    locked ? "down" : safetyOn && i / n >= 0.75 ? "warn" : "accent",
   );
 
   const manual = cfg.mode === "MANUAL";
@@ -834,6 +847,11 @@ function renderOverview() {
   const ovr = Boolean(t && t.override_active);
   els["override-chip"].textContent = ovr ? "Aktif" : "Nonaktif";
   els["override-chip"].dataset.tone = ovr ? "warn" : "muted";
+
+  els["safety-cfg-chip"].textContent = safetyOn
+    ? `Aktif · ${maxSec} dtk`
+    : "Nonaktif";
+  els["safety-cfg-chip"].dataset.tone = safetyOn ? "accent" : "warn";
 
   renderMetrics(cfg);
   renderAttention();
@@ -941,7 +959,10 @@ function renderMetrics(cfg) {
   els["k-pump-foot"].textContent = cycles
     ? "Rata-rata " + fmtDur(secs / cycles)
     : "Per siklus";
-  els["k-pump-target"].textContent = "Maks. " + cfg.max_pump_sec + " dtk";
+  els["k-pump-target"].textContent =
+    cfg.safety_lock_enabled !== false
+      ? "Maks. " + cfg.max_pump_sec + " dtk"
+      : "Pengaman nonaktif";
   const bar = (name, fraction) =>
     els["k-" + name + "-bar"].style.setProperty(
       "--progress",
@@ -2140,7 +2161,9 @@ async function sendControl(payload, okText) {
     payload.pump_on &&
     !(await confirmAction(
       "Nyalakan pompa?",
-      "Mode manual dengan batas " + activeCfg().max_pump_sec + " detik.",
+      activeCfg().safety_lock_enabled !== false
+        ? "Mode manual dengan batas " + activeCfg().max_pump_sec + " detik."
+        : "Mode manual tanpa batas kunci otomatis.",
       "Nyalakan",
     ))
   )
@@ -2159,8 +2182,14 @@ async function sendControl(payload, okText) {
       body: payload,
       admin: true,
     });
+    if (data.config) {
+      state.config = { ...state.config, ...data.config };
+      if (!state.configDirty) hydrateConfigForm(state.config);
+      renderOverview();
+    }
     const msg = `${okText} (${deliveryWord(data.delivery)})`;
     els["override-dialog"].close();
+    if (els["safety-dialog"].open) els["safety-dialog"].close();
     notify(msg);
     announce(okText);
   } catch (err) {
@@ -2208,11 +2237,33 @@ const CFG_FIELDS = {
   max_pump_sec: "cfg-max-pump",
 };
 
+function setCfgSafetyUI(enabled) {
+  const active = Boolean(enabled);
+  els["btn-cfg-safety-toggle"].setAttribute("aria-checked", String(active));
+  els["cfg-safety-state"].textContent = active
+    ? "Aktif · Matikan & kunci pompa saat batas tercapai"
+    : "Nonaktif · Pompa tidak terkunci otomatis";
+  els["cfg-max-pump"].disabled = !active;
+}
+
+function setSafetyModalUI(enabled) {
+  const active = Boolean(enabled);
+  els["btn-safety-toggle"].setAttribute("aria-checked", String(active));
+  els["safety-toggle-state"].textContent = active
+    ? "Aktif · Mengunci pompa saat batas durasi tercapai"
+    : "Nonaktif · Tanpa batas otomatis (kunci aktif ikut dibuka)";
+  els["safety-max-sec"].disabled = !active;
+  document
+    .querySelectorAll("[data-safety-sec]")
+    .forEach((b) => (b.disabled = !active));
+}
+
 function hydrateConfigForm(cfg) {
   for (const [key, id] of Object.entries(CFG_FIELDS)) {
     els[id].value = cfg[key];
     els[id].removeAttribute("aria-invalid");
   }
+  setCfgSafetyUI(cfg.safety_lock_enabled !== false);
   els["config-error"].hidden = true;
   renderCalibration();
   updateOverridePreview();
@@ -2222,14 +2273,20 @@ function readForm() {
   const out = {};
   for (const [key, id] of Object.entries(CFG_FIELDS))
     out[key] = els[id].valueAsNumber;
+  out.safety_lock_enabled =
+    els["btn-cfg-safety-toggle"].getAttribute("aria-checked") === "true";
   return out;
 }
 
 function renderCalibration() {
   const f = readForm();
   const saved = state.config;
+  const safetyLabel =
+    saved.safety_lock_enabled !== false
+      ? `${saved.max_pump_sec} dtk`
+      : "Pengaman nonaktif";
   els["cal-active-meta"].textContent =
-    `Aktif ${saved.adc_dry}/${saved.adc_wet} · ${saved.dry_threshold}-${saved.wet_threshold}% · ${saved.max_pump_sec} dtk`;
+    `Aktif ${saved.adc_dry}/${saved.adc_wet} · ${saved.dry_threshold}-${saved.wet_threshold}% · ${safetyLabel}`;
 
   const gap = f.wet_threshold - f.dry_threshold;
   const gapEl = els["cfg-gap"];
@@ -2400,7 +2457,7 @@ function validateConfig(p) {
     ["wet_threshold", 10, 95, "Ambang basah 10-95%."],
     ["adc_dry", 0, 4095, "ADC kering 0-4095."],
     ["adc_wet", 0, 4095, "ADC basah 0-4095."],
-    ["max_pump_sec", 5, 300, "Batas aman pompa 5-300 dtk."],
+    ["max_pump_sec", 5, 3600, "Batas aman pompa 5-3600 dtk."],
   ];
   for (const [key, lo, hi, msg] of rules) {
     const v = p[key];
@@ -2703,6 +2760,69 @@ function bindStudio() {
   els["override-close"].addEventListener("click", () =>
     els["override-dialog"].close(),
   );
+  els["btn-open-safety"].addEventListener("click", () => {
+    if (!state.authenticated) return openLoginModal();
+    if (!canControl())
+      return notify(
+        "Peran Viewer hanya dapat memantau. Diperlukan Operator atau Superadmin.",
+        "error",
+      );
+    const cfg = activeCfg();
+    els["safety-error"].hidden = true;
+    els["safety-max-sec"].value = String(cfg.max_pump_sec || 30);
+    setSafetyModalUI(cfg.safety_lock_enabled !== false);
+    els["safety-dialog"].showModal();
+  });
+  els["safety-close"].addEventListener("click", () =>
+    els["safety-dialog"].close(),
+  );
+  els["safety-cancel"].addEventListener("click", () =>
+    els["safety-dialog"].close(),
+  );
+  els["safety-dialog"].addEventListener("click", (e) => {
+    if (e.target === els["safety-dialog"]) els["safety-dialog"].close();
+  });
+  els["btn-safety-toggle"].addEventListener("click", () => {
+    const next =
+      els["btn-safety-toggle"].getAttribute("aria-checked") !== "true";
+    setSafetyModalUI(next);
+  });
+  document.querySelectorAll("[data-safety-sec]").forEach((b) => {
+    b.addEventListener("click", () => {
+      els["safety-max-sec"].value = b.dataset.safetySec;
+      els["safety-error"].hidden = true;
+    });
+  });
+  els["safety-form"].addEventListener("submit", async (e) => {
+    e.preventDefault();
+    els["safety-error"].hidden = true;
+    const enabled =
+      els["btn-safety-toggle"].getAttribute("aria-checked") === "true";
+    const maxSec = els["safety-max-sec"].valueAsNumber;
+    if (
+      enabled &&
+      (!Number.isFinite(maxSec) ||
+        !Number.isInteger(maxSec) ||
+        maxSec < 5 ||
+        maxSec > 3600)
+    ) {
+      els["safety-error-text"].textContent =
+        "Batas durasi harus bilangan bulat 5 sampai 3600 detik.";
+      els["safety-error"].hidden = false;
+      els["safety-max-sec"].focus();
+      return;
+    }
+    const payload = { safety_lock_enabled: enabled };
+    if (Number.isInteger(maxSec) && maxSec >= 5 && maxSec <= 3600) {
+      payload.max_pump_sec = maxSec;
+    }
+    await sendControl(
+      payload,
+      enabled
+        ? `Kunci pengaman aktif (${payload.max_pump_sec ?? activeCfg().max_pump_sec} dtk)`
+        : "Kunci pengaman dimatikan",
+    );
+  });
   els["btn-attention"].addEventListener("click", () => {
     if (
       state.telemetry?.safety_locked ||
@@ -3298,6 +3418,12 @@ function bindEvents() {
   els["btn-refresh-tg"].addEventListener("click", () => fetchTelegramUsers());
 
   // Calibration
+  els["btn-cfg-safety-toggle"].addEventListener("click", () => {
+    const next =
+      els["btn-cfg-safety-toggle"].getAttribute("aria-checked") !== "true";
+    setCfgSafetyUI(next);
+    state.configDirty = true;
+  });
   for (const id of Object.values(CFG_FIELDS)) {
     els[id].addEventListener("input", () => {
       state.configDirty = true;

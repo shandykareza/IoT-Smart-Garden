@@ -11,14 +11,15 @@ CREATE TABLE IF NOT EXISTS device_config (
   adc_dry INT NOT NULL DEFAULT 3318,
   adc_wet INT NOT NULL DEFAULT 1149,
   max_pump_sec INT NOT NULL DEFAULT 30,
+  safety_lock_enabled TINYINT(1) NOT NULL DEFAULT 1,
   mode VARCHAR(16) NOT NULL DEFAULT 'AUTO',
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 );
 
 INSERT IGNORE INTO device_config (
-  device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, mode
+  device_id, dry_threshold, wet_threshold, adc_dry, adc_wet, max_pump_sec, safety_lock_enabled, mode
 ) VALUES (
-  'esp32-irrigation-01', 40, 55, 3318, 1149, 30, 'AUTO'
+  'esp32-irrigation-01', 40, 55, 3318, 1149, 30, 1, 'AUTO'
 );
 
 CREATE TABLE IF NOT EXISTS telemetry_readings (

@@ -61,6 +61,7 @@ int cfgAdcWet = 1149;
 int cfgDryThreshold = 40;
 int cfgWetThreshold = 55;
 int cfgMaxPumpSec = 30;
+bool cfgSafetyLockEnabled = true;
 int overrideAdc = 2200;
 
 int currentAdc = 0;
@@ -86,6 +87,7 @@ void loadSettings() {
   cfgDryThreshold = prefs.getInt("dry_thr", 40);
   cfgWetThreshold = prefs.getInt("wet_thr", 55);
   cfgMaxPumpSec = prefs.getInt("max_pump", 30);
+  cfgSafetyLockEnabled = prefs.getBool("safety_en", true);
   prefs.end();
 }
 
@@ -96,6 +98,7 @@ void saveSettings() {
   prefs.putInt("dry_thr", cfgDryThreshold);
   prefs.putInt("wet_thr", cfgWetThreshold);
   prefs.putInt("max_pump", cfgMaxPumpSec);
+  prefs.putBool("safety_en", cfgSafetyLockEnabled);
   prefs.end();
 }
 
@@ -193,8 +196,19 @@ void applyRemoteCommand(JsonObjectConst doc) {
     configChanged = true;
   }
   if (doc["max_pump_sec"].is<int>()) {
-    cfgMaxPumpSec = constrain(doc["max_pump_sec"].as<int>(), 5, 300);
+    cfgMaxPumpSec = constrain(doc["max_pump_sec"].as<int>(), 5, 3600);
     configChanged = true;
+  }
+  if (doc["safety_lock_enabled"].is<bool>() || doc["is_active"].is<bool>()) {
+    cfgSafetyLockEnabled = doc["safety_lock_enabled"].is<bool>()
+                               ? doc["safety_lock_enabled"].as<bool>()
+                               : doc["is_active"].as<bool>();
+    if (!cfgSafetyLockEnabled) {
+      safetyLocked = false;
+    }
+    configChanged = true;
+    Serial.printf("[SAFETY] Pengaman %s (batas %ds)\n",
+                  cfgSafetyLockEnabled ? "AKTIF" : "NONAKTIF", cfgMaxPumpSec);
   }
 
   if (configChanged) {
@@ -246,6 +260,7 @@ String buildTelemetryJson() {
   doc["adc_dry"] = cfgAdcDry;
   doc["adc_wet"] = cfgAdcWet;
   doc["max_pump_sec"] = cfgMaxPumpSec;
+  doc["safety_lock_enabled"] = cfgSafetyLockEnabled;
   doc["pump_run_sec"] = getPumpRunSec();
   doc["safety_locked"] = safetyLocked;
   doc["override_active"] = overrideActive;
@@ -358,7 +373,7 @@ void evaluateIrrigation() {
     return;
   }
 
-  if (pumpOn && cfgMaxPumpSec > 0 &&
+  if (pumpOn && cfgSafetyLockEnabled && cfgMaxPumpSec > 0 &&
       getPumpRunSec() >= static_cast<unsigned long>(cfgMaxPumpSec)) {
     safetyLocked = true;
     setPumpState(false, "safety_cutoff");
@@ -534,6 +549,29 @@ void handleSerialCommands() {
   } else if (lower == "reset") {
     safetyLocked = false;
     forceSync = true;
+  } else if (lower.startsWith("safety")) {
+    String arg = line.length() > 6 ? line.substring(6) : "";
+    arg.trim();
+    String argLower = arg;
+    argLower.toLowerCase();
+    if (argLower == "off" || argLower == "false" || argLower == "0") {
+      cfgSafetyLockEnabled = false;
+      safetyLocked = false;
+      saveSettings();
+      forceSync = true;
+      Serial.println("[SAFETY] Kunci pengaman NONAKTIF");
+    } else if (argLower == "on" || argLower == "true" || argLower == "1") {
+      cfgSafetyLockEnabled = true;
+      saveSettings();
+      forceSync = true;
+      Serial.printf("[SAFETY] Kunci pengaman AKTIF (%ds)\n", cfgMaxPumpSec);
+    } else if (arg.toInt() >= 5 && arg.toInt() <= 3600) {
+      cfgMaxPumpSec = arg.toInt();
+      cfgSafetyLockEnabled = true;
+      saveSettings();
+      forceSync = true;
+      Serial.printf("[SAFETY] Kunci pengaman AKTIF (%ds)\n", cfgMaxPumpSec);
+    }
   } else if (lower == "send") {
     sendThingSpeakUpdate();
     syncCloudIngest();
