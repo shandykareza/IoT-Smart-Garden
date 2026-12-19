@@ -1,0 +1,10 @@
+{
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "wokwi.diagramFile": "diagram.json"
+  }
+}

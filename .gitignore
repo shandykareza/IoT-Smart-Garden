@@ -1,0 +1,10 @@
+node_modules/
+backend/node_modules/
+public/
+.vercel/
+.env
+.env.local
+backend/.env
+esp32_firmware/.pio/
+esp32_firmware/backup/
+esp32_firmware/include/secrets.h

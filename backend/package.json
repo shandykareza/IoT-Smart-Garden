@@ -1,0 +1,19 @@
+{
+  "name": "smart-irrigation-backend",
+  "version": "2.0.0",
+  "description": "Backend API, multi-user Telegram bot, and dual MySQL/Neon Postgres store for Smart Irrigation ESP32",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.21.2",
+    "mqtt": "^5.10.1",
+    "mysql2": "^3.11.5",
+    "smart-irrigation-esp32": "file:.."
+  }
+}

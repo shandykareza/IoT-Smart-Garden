@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "author": "Smart Irrigation ESP32",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-devkit-c-v4",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {}
+    },
+    {
+      "type": "board-ssd1306",
+      "id": "oled",
+      "top": -155,
+      "left": 215,
+      "attrs": { "i2cAddress": "0x3c" }
+    },
+    {
+      "type": "wokwi-slide-potentiometer",
+      "id": "soil_sensor",
+      "top": 45,
+      "left": -280,
+      "attrs": { "travelLength": "60", "value": "690" }
+    },
+    {
+      "type": "wokwi-relay-module",
+      "id": "mosfet_driver",
+      "top": 45,
+      "left": 215,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-led",
+      "id": "pump_led",
+      "top": 125,
+      "left": 385,
+      "attrs": { "color": "blue", "label": "Mini Pump 12V" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "pump_res",
+      "top": 195,
+      "left": 355,
+      "attrs": { "value": "220" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_soil",
+      "top": -5,
+      "left": -280,
+      "attrs": { "text": "Capacitive Soil v2.0 (HW-390)\nKiri = Basah | Kanan = Kering" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_oled",
+      "top": -190,
+      "left": 215,
+      "attrs": { "text": "OLED SSD1306 I2C (0x3C)" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_mosfet",
+      "top": 8,
+      "left": 215,
+      "attrs": { "text": "MOSFET Switch + Mini Pump 12V\n(GPIO 26 Active-HIGH)" }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "lbl_esp",
+      "top": 225,
+      "left": -10,
+      "attrs": { "text": "ESP32 + Terminal Adapter" }
+    }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "oled:VCC", "esp:3V3", "red", [ "v-10", "h-225", "v170" ] ],
+    [ "oled:GND", "esp:GND.1", "black", [ "v-20", "h-235", "v190" ] ],
+    [ "oled:SDA", "esp:21", "green", [ "v80", "h-120" ] ],
+    [ "oled:SCL", "esp:22", "yellow", [ "v70", "h-100" ] ],
+
+    [ "soil_sensor:VCC", "esp:3V3", "red", [ "h0" ] ],
+    [ "soil_sensor:GND", "esp:GND.1", "black", [ "h0" ] ],
+    [ "soil_sensor:SIG", "esp:34", "purple", [ "h0" ] ],
+
+    [ "mosfet_driver:VCC", "esp:5V", "red", [ "h-40", "v135" ] ],
+    [ "mosfet_driver:GND", "esp:GND.2", "black", [ "h-30", "v85" ] ],
+    [ "mosfet_driver:IN", "esp:26", "orange", [ "h-20", "v20" ] ],
+
+    [ "mosfet_driver:COM", "esp:5V", "red", [ "h20", "v130", "h-290" ] ],
+    [ "mosfet_driver:NO", "pump_led:A", "cyan", [ "h30", "v60" ] ],
+    [ "pump_led:C", "pump_res:1", "black", [ "v20" ] ],
+    [ "pump_res:2", "esp:GND.2", "black", [ "v20", "h-250" ] ]
+  ],
+  "dependencies": {}
+}

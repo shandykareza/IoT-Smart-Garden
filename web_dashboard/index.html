@@ -1,0 +1,1715 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Smart Irrigation ESP32 | Control Studio</title>
+    <meta
+      name="description"
+      content="Dashboard monitoring kelembaban tanah ESP32, kendali pompa 12V, kalibrasi HW-390, dan manajemen multi-user Telegram Superadmin."
+    />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("sarden-dashboard-theme");
+          if (t === "dark")
+            document.documentElement.setAttribute("data-theme", "dark");
+          if (localStorage.getItem("sarden-sidebar") === "collapsed") {
+            document.documentElement.setAttribute("data-sidebar", "collapsed");
+          }
+        } catch (e) {}
+      })();
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <a href="#main-content" class="skip-link">Lewati ke konten utama</a>
+
+    <svg
+      width="0"
+      height="0"
+      class="sr-only"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <defs>
+        <symbol id="i-drop" viewBox="0 0 20 20">
+          <path
+            d="M10 2.8c2.9 3.4 5.2 6.3 5.2 9a5.2 5.2 0 0 1-10.4 0c0-2.7 2.3-5.6 5.2-9Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M7.6 12.4a2.5 2.5 0 0 0 2.4 2.1"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-grid" viewBox="0 0 20 20">
+          <rect
+            x="3"
+            y="3"
+            width="6"
+            height="6"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <rect
+            x="11"
+            y="3"
+            width="6"
+            height="6"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <rect
+            x="3"
+            y="11"
+            width="6"
+            height="6"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <rect
+            x="11"
+            y="11"
+            width="6"
+            height="6"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+        <symbol id="i-history" viewBox="0 0 20 20">
+          <path
+            d="M3.5 10a6.5 6.5 0 1 0 1.9-4.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+          <path
+            d="M3.5 3.5v3h3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M10 6.5V10l2.5 1.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-send" viewBox="0 0 20 20">
+          <path
+            d="M17 3.5 3.5 9.3l4.6 1.9 1.9 4.6L17 3.5Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="m8.1 11.2 3.4-3.4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-sliders" viewBox="0 0 20 20">
+          <path
+            d="M4 6h12M4 10h12M4 14h12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+          <circle
+            cx="8"
+            cy="6"
+            r="1.8"
+            fill="var(--knob, var(--side))"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <circle
+            cx="13"
+            cy="10"
+            r="1.8"
+            fill="var(--knob, var(--side))"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <circle
+            cx="9"
+            cy="14"
+            r="1.8"
+            fill="var(--knob, var(--side))"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+        <symbol id="i-db" viewBox="0 0 20 20">
+          <ellipse
+            cx="10"
+            cy="5.5"
+            rx="6"
+            ry="2.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+        <symbol id="i-user" viewBox="0 0 20 20">
+          <circle
+            cx="10"
+            cy="7"
+            r="3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M4.5 16.5c1-2.6 3-4 5.5-4s4.5 1.4 5.5 4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-shield" viewBox="0 0 20 20">
+          <path
+            d="M10 2.8 4.2 5v4.6c0 3.6 2.5 6.2 5.8 7.6 3.3-1.4 5.8-4 5.8-7.6V5L10 2.8Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="m7.5 10 1.8 1.8 3.4-3.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-moon" viewBox="0 0 20 20">
+          <path
+            d="M15.5 11.8A6 6 0 0 1 8.2 4.5a6.5 6.5 0 1 0 7.3 7.3Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-sun" viewBox="0 0 20 20">
+          <circle
+            cx="10"
+            cy="10"
+            r="3"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M10 3v1.5M10 15.5V17M3 10h1.5M15.5 10H17M5.1 5.1l1 1M13.9 13.9l1 1M14.9 5.1l-1 1M6.1 13.9l-1 1"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-collapse" viewBox="0 0 20 20">
+          <rect
+            x="3"
+            y="3.5"
+            width="14"
+            height="13"
+            rx="2.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M8 3.5v13M13 8l-2 2 2 2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-menu" viewBox="0 0 20 20">
+          <path
+            d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-close" viewBox="0 0 20 20">
+          <path
+            d="m5 5 10 10M15 5 5 15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-alert" viewBox="0 0 20 20">
+          <path
+            d="M10 3.2 2.8 16h14.4L10 3.2Z"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M10 8.2v3.6M10 13.9v.1"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+          />
+        </symbol>
+        <symbol id="i-clock" viewBox="0 0 20 20">
+          <circle
+            cx="10"
+            cy="10"
+            r="6.8"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M10 6.4V10l2.4 1.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-refresh" viewBox="0 0 20 20">
+          <path
+            d="M15.8 8.5A6 6 0 0 0 4.6 7M4.2 11.5a6 6 0 0 0 11.2 1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+          />
+          <path
+            d="M15.8 4.5v4h-4M4.2 15.5v-4h4"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-download" viewBox="0 0 20 20">
+          <path
+            d="M10 3.5v9M6.5 9 10 12.5 13.5 9M4 16h12"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </symbol>
+        <symbol id="i-lock" viewBox="0 0 20 20">
+          <rect
+            x="4.5"
+            y="9"
+            width="11"
+            height="8"
+            rx="2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <path
+            d="M7 9V6.8a3 3 0 0 1 6 0V9"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="app" id="app">
+      <aside id="sidebar" class="sidebar" aria-label="Navigasi utama">
+        <div class="sb-head">
+          <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+              <svg width="18" height="18"><use href="#i-drop" /></svg>
+            </span>
+            <span class="brand-text">
+              <strong>Smart Irrigation</strong>
+              <span>ESP32 Control Studio</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            id="btn-sidebar-close"
+            class="icon-btn drawer-only"
+            aria-label="Tutup menu navigasi"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-close" />
+            </svg>
+          </button>
+        </div>
+
+        <div
+          class="sb-device"
+          id="sb-device"
+          data-state="checking"
+          title="Status koneksi perangkat dan database"
+        >
+          <span class="live-dot" aria-hidden="true"></span>
+          <span class="sb-device-text">
+            <span class="sb-device-row">
+              <strong id="sb-conn-label">Memeriksa</strong>
+              <span class="mono sb-runtime" id="sb-conn-runtime">–</span>
+            </span>
+            <span class="mono device-badge" id="sb-device-id"
+              >esp32-irrigation-01</span
+            >
+          </span>
+        </div>
+
+        <nav class="sb-nav" aria-label="Halaman dashboard">
+          <span class="sb-section">Menu</span>
+          <a
+            href="#ringkasan"
+            class="nav-item"
+            data-view="overview"
+            aria-current="page"
+            title="Ringkasan"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-grid" />
+            </svg>
+            <span class="nav-label">Ringkasan</span>
+          </a>
+          <a
+            href="#riwayat"
+            class="nav-item"
+            data-view="history"
+            title="Riwayat"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-history" />
+            </svg>
+            <span class="nav-label">Riwayat</span>
+          </a>
+          <a
+            href="#telegram"
+            class="nav-item"
+            data-view="telegram"
+            title="Telegram"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-send" />
+            </svg>
+            <span class="nav-label">Telegram</span>
+            <span class="nav-badge" id="nav-pending-count" hidden>0</span>
+          </a>
+          <a
+            href="#kalibrasi"
+            class="nav-item"
+            data-view="calibration"
+            title="Kalibrasi"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-sliders" />
+            </svg>
+            <span class="nav-label">Kalibrasi</span>
+          </a>
+          <a
+            href="#database"
+            class="nav-item"
+            data-view="database"
+            title="Database"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-db" />
+            </svg>
+            <span class="nav-label">Database</span>
+          </a>
+        </nav>
+
+        <div class="sb-foot">
+          <div class="admin-card" id="admin-card" data-auth="false">
+            <span class="admin-avatar" aria-hidden="true">
+              <svg width="16" height="16">
+                <use href="#i-user" id="admin-icon-use" />
+              </svg>
+            </span>
+            <span class="admin-text">
+              <strong id="admin-title">Pengunjung</strong>
+              <span id="admin-sub">Mode pantau</span>
+            </span>
+            <button
+              type="button"
+              id="btn-auth-action"
+              class="btn btn-sm btn-outline admin-btn"
+              title="Masuk Superadmin"
+            >
+              <svg
+                width="16"
+                height="16"
+                aria-hidden="true"
+                class="admin-btn-icon"
+              >
+                <use href="#i-lock" />
+              </svg>
+              <span class="admin-btn-label" id="auth-btn-label"
+                >Masuk Superadmin</span
+              >
+            </button>
+          </div>
+          <div class="sb-tools">
+            <button
+              type="button"
+              id="btn-theme-toggle"
+              class="theme-switch"
+              role="switch"
+              aria-checked="false"
+              title="Mode Gelap"
+            >
+              <svg width="16" height="16" aria-hidden="true">
+                <use href="#i-moon" id="theme-icon-use" />
+              </svg>
+              <span class="theme-label">Mode Gelap</span>
+              <span class="switch-track" aria-hidden="true"
+                ><span class="switch-knob"></span
+              ></span>
+            </button>
+            <button
+              type="button"
+              id="btn-sidebar-collapse"
+              class="icon-btn desktop-only"
+              aria-controls="sidebar"
+              aria-expanded="true"
+              aria-label="Ciutkan sidebar"
+              title="Ciutkan sidebar"
+            >
+              <svg width="16" height="16" aria-hidden="true">
+                <use href="#i-collapse" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="sb-backdrop" id="sb-backdrop" hidden></div>
+
+      <div class="workspace" id="workspace">
+        <header class="mobile-bar">
+          <button
+            type="button"
+            id="btn-menu"
+            class="btn btn-outline btn-sm"
+            aria-controls="sidebar"
+            aria-expanded="false"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-menu" />
+            </svg>
+            <span>Menu</span>
+          </button>
+          <strong class="mobile-title" id="mobile-view-title">Ringkasan</strong>
+          <span
+            class="live-dot"
+            id="mobile-live-dot"
+            data-state="checking"
+            title="Memeriksa"
+            role="img"
+            aria-label="Status koneksi: memeriksa"
+          ></span>
+        </header>
+
+        <main id="main-content" class="main" tabindex="-1">
+          <div
+            id="page-error-note"
+            class="alert"
+            data-tone="down"
+            role="alert"
+            hidden
+          >
+            <svg width="16" height="16" aria-hidden="true" class="alert-icon">
+              <use href="#i-alert" />
+            </svg>
+            <span class="alert-text"
+              ><strong>Gagal memuat</strong
+              ><span id="page-error-text" class="mono">–</span></span
+            >
+            <button
+              type="button"
+              id="btn-retry-all"
+              class="btn btn-sm btn-outline"
+            >
+              Muat Ulang
+            </button>
+          </div>
+
+          <!-- ============ RINGKASAN ============ -->
+          <section
+            class="view"
+            id="view-overview"
+            data-view="overview"
+            aria-labelledby="h-overview"
+          >
+            <header class="view-head">
+              <div class="view-title-wrap">
+                <h1 id="h-overview" class="view-title">Ringkasan</h1>
+                <div class="view-meta">
+                  <span
+                    class="pill"
+                    id="ov-updated"
+                    title="Waktu telemetri terakhir diterima server"
+                  >
+                    <span
+                      class="live-dot"
+                      id="ov-updated-dot"
+                      data-state="checking"
+                      aria-hidden="true"
+                    ></span>
+                    <span id="ov-updated-text">Menunggu data</span>
+                  </span>
+                  <span class="pill mono" id="ov-mode-pill">Mode –</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="btn-refresh-overview"
+                class="btn btn-sm btn-outline"
+              >
+                <svg width="16" height="16" aria-hidden="true">
+                  <use href="#i-refresh" />
+                </svg>
+                <span>Muat Ulang</span>
+              </button>
+            </header>
+
+            <div
+              class="alert"
+              data-tone="down"
+              id="alert-safety"
+              role="alert"
+              hidden
+            >
+              <svg width="16" height="16" aria-hidden="true" class="alert-icon">
+                <use href="#i-alert" />
+              </svg>
+              <span class="alert-text">
+                <strong>Pompa terkunci</strong>
+                <span class="mono" id="alert-safety-meta"
+                  >Batas aman 30 dtk tercapai</span
+                >
+              </span>
+              <button
+                type="button"
+                id="btn-alert-reset"
+                class="btn btn-sm btn-danger"
+              >
+                Reset Kunci
+              </button>
+            </div>
+
+            <div class="alert" data-tone="warn" id="alert-stale" hidden>
+              <svg width="16" height="16" aria-hidden="true" class="alert-icon">
+                <use href="#i-clock" />
+              </svg>
+              <span class="alert-text">
+                <strong>Data tertunda</strong>
+                <span class="mono" id="alert-stale-meta">Terakhir –</span>
+              </span>
+            </div>
+
+            <div class="split split-7-5">
+              <article class="card moisture-card" aria-labelledby="h-moisture">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-moisture">Kelembaban Tanah</h2>
+                  <span class="card-meta mono">HW-390 · GPIO 34</span>
+                </div>
+
+                <div class="moisture-hero">
+                  <div class="hero-left">
+                    <div
+                      class="hero-num"
+                      title="Persentase kelembaban hasil pemetaan ADC kering dan basah"
+                    >
+                      <strong id="m-value">–</strong
+                      ><span class="hero-unit">%</span>
+                    </div>
+                    <span class="chip chip-lg" id="m-class" data-tone="muted"
+                      >Menunggu</span
+                    >
+                  </div>
+                  <dl class="fact-list">
+                    <div>
+                      <dt>ADC raw</dt>
+                      <dd class="mono" id="m-adc">–</dd>
+                    </div>
+                    <div>
+                      <dt>Kering</dt>
+                      <dd class="mono" id="m-adc-dry">–</dd>
+                    </div>
+                    <div>
+                      <dt>Basah</dt>
+                      <dd class="mono" id="m-adc-wet">–</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                <div
+                  class="hmeter"
+                  id="m-meter"
+                  role="meter"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  aria-label="Kelembaban terhadap ambang histeresis"
+                >
+                  <div class="hm-track">
+                    <span
+                      class="hm-zone"
+                      data-zone="dry"
+                      id="hm-zone-dry"
+                    ></span>
+                    <span
+                      class="hm-zone"
+                      data-zone="band"
+                      id="hm-zone-band"
+                    ></span>
+                    <span
+                      class="hm-zone"
+                      data-zone="wet"
+                      id="hm-zone-wet"
+                    ></span>
+                    <span class="hm-fill" id="hm-fill"></span>
+                  </div>
+                  <span class="hm-mark" id="hm-mark-dry"
+                    ><span class="hm-mark-label mono" id="hm-label-dry"
+                      >ON –</span
+                    ></span
+                  >
+                  <span class="hm-mark" id="hm-mark-wet"
+                    ><span class="hm-mark-label mono" id="hm-label-wet"
+                      >OFF –</span
+                    ></span
+                  >
+                  <span class="hm-needle" id="hm-needle" hidden></span>
+                  <div class="hm-scale mono" aria-hidden="true">
+                    <span>0</span><span>25</span><span>50</span><span>75</span
+                    ><span>100</span>
+                  </div>
+                </div>
+
+                <div class="zone-legend">
+                  <span
+                    ><i data-zone="dry"></i>Kering
+                    <b class="mono" id="lg-dry">&lt; –</b></span
+                  >
+                  <span
+                    ><i data-zone="band"></i>Optimal
+                    <b class="mono" id="lg-band">–</b></span
+                  >
+                  <span
+                    ><i data-zone="wet"></i>Basah
+                    <b class="mono" id="lg-wet">&gt; –</b></span
+                  >
+                </div>
+              </article>
+
+              <article class="card pump-card" aria-labelledby="h-pump">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-pump">Pompa 12V</h2>
+                  <span
+                    class="chip"
+                    id="pump-lock-chip"
+                    data-tone="muted"
+                    title="Kendali memerlukan login Superadmin"
+                  >
+                    <svg width="12" height="12" aria-hidden="true">
+                      <use href="#i-lock" /></svg
+                    >Superadmin
+                  </span>
+                  <span class="card-meta mono push">MOSFET · GPIO 26</span>
+                </div>
+
+                <div class="pump-status">
+                  <strong class="pump-state" id="p-state" data-tone="muted"
+                    >–</strong
+                  >
+                  <span
+                    class="mono pump-run"
+                    id="p-run"
+                    title="Durasi nyala terhadap batas aman"
+                    >0 / 30 dtk</span
+                  >
+                </div>
+                <div class="tick-bar" id="p-ticks" aria-hidden="true"></div>
+
+                <div class="pump-controls">
+                  <div class="seg" role="group" aria-label="Mode pompa">
+                    <button
+                      type="button"
+                      id="btn-mode-auto"
+                      aria-pressed="true"
+                    >
+                      AUTO
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-mode-manual"
+                      aria-pressed="false"
+                    >
+                      MANUAL
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    id="btn-pump-toggle"
+                    class="btn btn-accent"
+                  >
+                    Nyalakan
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-reset-safety"
+                    class="btn btn-danger"
+                    hidden
+                  >
+                    Reset Kunci
+                  </button>
+                </div>
+                <p
+                  class="feedback"
+                  id="control-feedback"
+                  role="status"
+                  aria-live="polite"
+                ></p>
+
+                <details class="fold" id="override-details">
+                  <summary>
+                    <span>Uji Override ADC</span>
+                    <span class="chip" id="override-chip" data-tone="muted"
+                      >Nonaktif</span
+                    >
+                  </summary>
+                  <div class="fold-body">
+                    <label for="override-adc-range" class="override-label mono">
+                      ADC <strong id="override-adc-val">2200</strong>
+                      <span class="muted">=</span>
+                      <strong id="override-pct-val">51%</strong>
+                    </label>
+                    <input
+                      type="range"
+                      id="override-adc-range"
+                      min="0"
+                      max="4095"
+                      step="1"
+                      value="2200"
+                    />
+                    <div class="btn-row">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline"
+                        data-override-zone="dry"
+                      >
+                        Kering
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline"
+                        data-override-zone="band"
+                      >
+                        Optimal
+                      </button>
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-outline"
+                        data-override-zone="wet"
+                      >
+                        Basah
+                      </button>
+                      <span class="push"></span>
+                      <button
+                        type="button"
+                        id="btn-clear-override"
+                        class="btn btn-sm btn-outline"
+                      >
+                        Matikan
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-apply-override"
+                        class="btn btn-sm btn-accent"
+                      >
+                        Kirim
+                      </button>
+                    </div>
+                  </div>
+                </details>
+              </article>
+            </div>
+
+            <section class="card strip" aria-label="Statistik hari ini">
+              <div
+                class="strip-cell"
+                title="Jumlah sesi pompa yang dimulai hari ini"
+              >
+                <span class="strip-label">Siklus</span>
+                <strong class="strip-val" id="s-cycles">–</strong>
+                <span class="strip-sub">hari ini</span>
+              </div>
+              <div
+                class="strip-cell"
+                title="Total durasi pompa menyala hari ini"
+              >
+                <span class="strip-label">Durasi Pompa</span>
+                <strong class="strip-val" id="s-pump-sec">–</strong>
+                <span class="strip-sub">hari ini</span>
+              </div>
+              <div
+                class="strip-cell"
+                title="Rata-rata kelembaban dari bacaan tersimpan hari ini"
+              >
+                <span class="strip-label">Rata Kelembaban</span>
+                <strong class="strip-val" id="s-avg">–</strong>
+                <span class="strip-sub">hari ini</span>
+              </div>
+              <div
+                class="strip-cell"
+                title="Jumlah bacaan sensor tersimpan hari ini"
+              >
+                <span class="strip-label">Bacaan</span>
+                <strong class="strip-val" id="s-readings">–</strong>
+                <span class="strip-sub">hari ini</span>
+              </div>
+              <div
+                class="strip-cell"
+                title="Jumlah pemutusan otomatis karena pompa melewati batas aman"
+              >
+                <span class="strip-label">Cutoff Aman</span>
+                <strong class="strip-val" id="s-cutoffs" data-tone="">–</strong>
+                <span class="strip-sub">hari ini</span>
+              </div>
+            </section>
+
+            <div class="split split-8-4">
+              <article class="card chart-card" aria-labelledby="h-trend">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-trend">Tren Kelembaban</h2>
+                  <span class="card-meta mono" id="chart-window-meta">–</span>
+                  <div class="legend push" aria-hidden="true">
+                    <span><i class="lg-line"></i>Kelembaban</span>
+                    <span><i class="lg-dash" data-tone="down"></i>ON</span>
+                    <span><i class="lg-dash" data-tone="up"></i>OFF</span>
+                  </div>
+                </div>
+
+                <div id="chart-empty" class="empty" hidden>
+                  <strong>Belum ada bacaan</strong>
+                  <span>Nyalakan ESP32 atau simulasi Wokwi.</span>
+                </div>
+
+                <div class="chart-wrap" id="chart-wrap">
+                  <canvas
+                    id="moisture-chart"
+                    tabindex="0"
+                    role="img"
+                    aria-label="Grafik tren kelembaban tanah"
+                  ></canvas>
+                  <div id="chart-tooltip" class="tooltip" hidden>
+                    <strong id="tip-val">–</strong>
+                    <span class="mono" id="tip-sub">–</span>
+                  </div>
+                </div>
+
+                <div class="chips-row">
+                  <span class="stat-chip"
+                    >Min <strong class="mono" id="chip-min">–</strong></span
+                  >
+                  <span class="stat-chip"
+                    >Rata <strong class="mono" id="chip-avg">–</strong></span
+                  >
+                  <span class="stat-chip"
+                    >Maks <strong class="mono" id="chip-max">–</strong></span
+                  >
+                </div>
+              </article>
+
+              <div class="stack">
+                <article class="card oled-card" aria-labelledby="h-oled">
+                  <div class="card-head">
+                    <h2 class="card-title" id="h-oled">
+                      OLED 1.3&quot; SH1106G
+                    </h2>
+                    <span class="card-meta mono push">I2C 0x3C</span>
+                  </div>
+                  <div
+                    class="oled-bezel"
+                    title="Rekonstruksi layar fisik dari telemetri terakhir"
+                  >
+                    <canvas
+                      id="oled-canvas"
+                      role="img"
+                      aria-label="Cermin layar OLED"
+                    ></canvas>
+                  </div>
+                  <span class="card-meta mono oled-foot"
+                    >128 x 64 · SDA 21 / SCL 22</span
+                  >
+                </article>
+
+                <article class="card links-card" aria-labelledby="h-links">
+                  <div class="card-head">
+                    <h2 class="card-title" id="h-links">Tautan</h2>
+                  </div>
+                  <ul class="link-list">
+                    <li>
+                      <span class="link-name">Jalur Data</span>
+                      <span class="mono link-val" id="ln-link-val">–</span>
+                      <span class="chip" id="ln-link-chip" data-tone="muted"
+                        >–</span
+                      >
+                    </li>
+                    <li>
+                      <span class="link-name">Database</span>
+                      <span class="mono link-val" id="ln-db-val">–</span>
+                      <span class="chip" id="ln-db-chip" data-tone="muted"
+                        >–</span
+                      >
+                    </li>
+                    <li>
+                      <span class="link-name">Bot Telegram</span>
+                      <span class="mono link-val" id="ln-tg-val">–</span>
+                      <a
+                        href="#telegram"
+                        class="chip chip-link"
+                        id="ln-tg-chip"
+                        data-tone="muted"
+                        >–</a
+                      >
+                    </li>
+                  </ul>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ RIWAYAT ============ -->
+          <section
+            class="view"
+            id="view-history"
+            data-view="history"
+            aria-labelledby="h-history"
+            hidden
+          >
+            <header class="view-head">
+              <div class="view-title-wrap">
+                <h1 id="h-history" class="view-title">Riwayat</h1>
+                <div class="view-meta">
+                  <span class="pill mono" id="hist-meta">–</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="btn-refresh-history"
+                class="btn btn-sm btn-outline"
+              >
+                <svg width="16" height="16" aria-hidden="true">
+                  <use href="#i-refresh" />
+                </svg>
+                <span>Muat Ulang</span>
+              </button>
+            </header>
+
+            <div class="split split-5-7">
+              <article class="card" aria-labelledby="h-breakdown">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-breakdown">
+                    Distribusi Kejadian
+                  </h2>
+                  <span class="card-meta push">Semua kategori</span>
+                </div>
+                <div class="ranked-head">
+                  <span>Kejadian</span><span>Jumlah</span>
+                </div>
+                <div id="breakdown-empty" class="empty" hidden>
+                  <strong>Belum ada kejadian</strong>
+                  <span>Kejadian pompa dan kalibrasi muncul di sini.</span>
+                </div>
+                <div id="breakdown-list" class="ranked"></div>
+              </article>
+
+              <article class="card" aria-labelledby="h-sessions">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-sessions">Sesi Pompa</h2>
+                  <span class="card-meta mono push" id="sessions-meta">–</span>
+                </div>
+                <div id="sessions-empty" class="empty" hidden>
+                  <strong>Belum ada sesi pompa</strong>
+                  <span>Sesi tercatat saat pompa menyala lalu mati.</span>
+                </div>
+                <div class="table-wrap table-scroll" id="sessions-wrap" hidden>
+                  <table class="table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Mulai</th>
+                        <th scope="col">Pemicu</th>
+                        <th scope="col" class="num">Kelembaban</th>
+                        <th scope="col" class="num">Durasi</th>
+                      </tr>
+                    </thead>
+                    <tbody id="sessions-tbody"></tbody>
+                  </table>
+                </div>
+              </article>
+            </div>
+
+            <article class="card" aria-labelledby="h-events">
+              <div class="card-head card-head-wrap">
+                <h2 class="card-title" id="h-events">Log Kejadian</h2>
+                <div class="tools push">
+                  <div
+                    class="seg"
+                    role="group"
+                    aria-label="Filter log kejadian"
+                  >
+                    <button
+                      type="button"
+                      data-event-filter="all"
+                      aria-pressed="true"
+                    >
+                      Semua
+                    </button>
+                    <button
+                      type="button"
+                      data-event-filter="pump"
+                      aria-pressed="false"
+                    >
+                      Pompa
+                    </button>
+                    <button
+                      type="button"
+                      data-event-filter="system"
+                      aria-pressed="false"
+                    >
+                      Sistem
+                    </button>
+                  </div>
+                  <a
+                    id="link-export-csv"
+                    href="/api/events/export?category=all"
+                    class="btn btn-sm btn-outline"
+                    download
+                  >
+                    <svg width="16" height="16" aria-hidden="true">
+                      <use href="#i-download" />
+                    </svg>
+                    <span>Ekspor CSV</span>
+                  </a>
+                </div>
+              </div>
+              <div id="events-empty" class="empty" hidden>
+                <strong>Belum ada log untuk filter ini</strong>
+                <span>Ubah filter atau tunggu aktivitas pompa.</span>
+              </div>
+              <div class="table-wrap" id="events-wrap" hidden>
+                <table class="table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Waktu</th>
+                      <th scope="col">Kejadian</th>
+                      <th scope="col" class="num">Kelembaban</th>
+                      <th scope="col" class="num">ADC</th>
+                      <th scope="col">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody id="events-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+
+          <!-- ============ TELEGRAM ============ -->
+          <section
+            class="view"
+            id="view-telegram"
+            data-view="telegram"
+            aria-labelledby="h-telegram"
+            hidden
+          >
+            <header class="view-head">
+              <div class="view-title-wrap">
+                <h1 id="h-telegram" class="view-title">Telegram</h1>
+                <div class="view-meta">
+                  <span class="pill mono" id="tg-webhook-meta"
+                    >Multi-user bot</span
+                  >
+                </div>
+              </div>
+              <button
+                type="button"
+                id="btn-refresh-tg"
+                class="btn btn-sm btn-outline"
+                hidden
+              >
+                <svg width="16" height="16" aria-hidden="true">
+                  <use href="#i-refresh" />
+                </svg>
+                <span>Muat Ulang</span>
+              </button>
+            </header>
+
+            <article class="card locked-card" id="tg-locked-card" hidden>
+              <span class="locked-icon" aria-hidden="true"
+                ><svg width="20" height="20"><use href="#i-shield" /></svg
+              ></span>
+              <strong>Khusus Superadmin</strong>
+              <span class="muted"
+                >Persetujuan /start, role Viewer atau Operator, dan
+                webhook.</span
+              >
+              <button
+                type="button"
+                id="btn-tg-open-login"
+                class="btn btn-accent"
+              >
+                Masuk Superadmin
+              </button>
+            </article>
+
+            <div id="tg-admin-content" class="view-body" hidden>
+              <section
+                class="card strip strip-4"
+                aria-label="Ringkasan pengguna bot"
+              >
+                <div class="strip-cell">
+                  <span class="strip-label">Terdaftar</span>
+                  <strong class="strip-val" id="tg-s-total">–</strong>
+                </div>
+                <div class="strip-cell">
+                  <span class="strip-label">Aktif</span>
+                  <strong class="strip-val" id="tg-s-active">–</strong>
+                </div>
+                <div class="strip-cell">
+                  <span class="strip-label">Menunggu</span>
+                  <strong class="strip-val" id="tg-s-pending">–</strong>
+                </div>
+                <div class="strip-cell">
+                  <span class="strip-label">Diblokir</span>
+                  <strong class="strip-val" id="tg-s-blocked">–</strong>
+                </div>
+              </section>
+
+              <div class="split split-5-7">
+                <div class="stack">
+                  <article class="card" aria-labelledby="h-tg-policy">
+                    <div class="card-head">
+                      <h2 class="card-title" id="h-tg-policy">Kebijakan Bot</h2>
+                    </div>
+                    <div class="policy-row">
+                      <span class="policy-text">
+                        <strong id="auto-approve-label"
+                          >Auto-Approve /start sebagai Viewer</strong
+                        >
+                        <span
+                          class="muted"
+                          title="Aktif: pendaftar /start langsung bisa /status dan menerima notifikasi. Nonaktif: pendaftar masuk daftar Menunggu."
+                          >Pendaftar baru</span
+                        >
+                      </span>
+                      <button
+                        type="button"
+                        id="btn-auto-approve"
+                        class="switch"
+                        role="switch"
+                        aria-checked="false"
+                        aria-labelledby="auto-approve-label"
+                      >
+                        <span class="switch-knob" aria-hidden="true"></span>
+                      </button>
+                    </div>
+                    <div class="btn-row">
+                      <button
+                        type="button"
+                        id="btn-tg-broadcast"
+                        class="btn btn-sm btn-outline"
+                      >
+                        <svg width="16" height="16" aria-hidden="true">
+                          <use href="#i-send" />
+                        </svg>
+                        <span>Tes Siaran</span>
+                      </button>
+                      <button
+                        type="button"
+                        id="btn-tg-webhook"
+                        class="btn btn-sm btn-accent"
+                        title="Daftarkan URL deployment ini sebagai webhook bot (Vercel)"
+                      >
+                        Pasang Webhook
+                      </button>
+                    </div>
+                    <p
+                      class="feedback"
+                      id="tg-feedback"
+                      role="status"
+                      aria-live="polite"
+                    ></p>
+                  </article>
+
+                  <article class="card" aria-labelledby="h-tg-add">
+                    <div class="card-head">
+                      <h2 class="card-title" id="h-tg-add">Tambah Chat ID</h2>
+                    </div>
+                    <form id="tg-add-form" class="form" novalidate>
+                      <div class="field">
+                        <label for="tg-add-chat-id">Chat ID</label>
+                        <input
+                          type="text"
+                          id="tg-add-chat-id"
+                          class="mono"
+                          inputmode="numeric"
+                          placeholder="123456789"
+                          required
+                        />
+                      </div>
+                      <div class="form-2">
+                        <div class="field">
+                          <label for="tg-add-name">Nama</label>
+                          <input
+                            type="text"
+                            id="tg-add-name"
+                            placeholder="Nama anggota"
+                          />
+                        </div>
+                        <div class="field">
+                          <label for="tg-add-role">Role</label>
+                          <select id="tg-add-role">
+                            <option value="viewer">Viewer</option>
+                            <option value="operator">Operator</option>
+                            <option value="superadmin">Superadmin</option>
+                          </select>
+                        </div>
+                      </div>
+                      <button type="submit" class="btn btn-accent">
+                        Tambah
+                      </button>
+                    </form>
+                  </article>
+                </div>
+
+                <article class="card" aria-labelledby="h-tg-users">
+                  <div class="card-head">
+                    <h2 class="card-title" id="h-tg-users">Pengguna Bot</h2>
+                    <span class="card-meta mono push" id="tg-users-meta"
+                      >–</span
+                    >
+                  </div>
+                  <div id="tg-users-empty" class="empty" hidden>
+                    <strong>Belum ada pengguna</strong>
+                    <span
+                      >Minta anggota mengirim /start ke bot, atau tambah Chat
+                      ID.</span
+                    >
+                  </div>
+                  <ul id="tg-users-list" class="people"></ul>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ KALIBRASI ============ -->
+          <section
+            class="view"
+            id="view-calibration"
+            data-view="calibration"
+            aria-labelledby="h-calibration"
+            hidden
+          >
+            <header class="view-head">
+              <div class="view-title-wrap">
+                <h1 id="h-calibration" class="view-title">Kalibrasi</h1>
+                <div class="view-meta">
+                  <span class="pill mono" id="cal-active-meta">Aktif –</span>
+                </div>
+              </div>
+            </header>
+
+            <div class="split split-5-7">
+              <article class="card" aria-labelledby="h-cal-form">
+                <div class="card-head">
+                  <h2 class="card-title" id="h-cal-form">
+                    Ambang &amp; ADC HW-390
+                  </h2>
+                  <span
+                    class="chip push"
+                    id="cal-lock-chip"
+                    data-tone="muted"
+                    title="Simpan memerlukan login Superadmin"
+                  >
+                    <svg width="12" height="12" aria-hidden="true">
+                      <use href="#i-lock" /></svg
+                    >Superadmin
+                  </span>
+                </div>
+
+                <div class="presets" role="group" aria-label="Preset kalibrasi">
+                  <button
+                    type="button"
+                    class="preset"
+                    id="btn-preset-hw"
+                    data-preset="hw"
+                  >
+                    <strong>Hardware HW-390</strong>
+                    <span class="mono">Dry 3318 / Wet 1149</span>
+                    <span class="mono">40-55%</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="preset"
+                    id="btn-preset-wokwi"
+                    data-preset="wokwi"
+                  >
+                    <strong>Simulasi Wokwi</strong>
+                    <span class="mono">Dry 3600 / Wet 600</span>
+                    <span class="mono">35-65%</span>
+                  </button>
+                </div>
+
+                <form id="config-form" class="form" novalidate>
+                  <div
+                    id="config-error"
+                    class="inline-alert"
+                    role="alert"
+                    tabindex="-1"
+                    hidden
+                  ></div>
+
+                  <div class="form-2">
+                    <div class="field">
+                      <label for="cfg-dry-threshold"
+                        >Ambang Kering ON (%)</label
+                      >
+                      <input
+                        type="number"
+                        id="cfg-dry-threshold"
+                        class="mono"
+                        min="5"
+                        max="90"
+                        required
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="cfg-wet-threshold"
+                        >Ambang Basah OFF (%)</label
+                      >
+                      <input
+                        type="number"
+                        id="cfg-wet-threshold"
+                        class="mono"
+                        min="10"
+                        max="95"
+                        required
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="cfg-adc-dry">ADC Kering (0%)</label>
+                      <input
+                        type="number"
+                        id="cfg-adc-dry"
+                        class="mono"
+                        min="0"
+                        max="4095"
+                        required
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="cfg-adc-wet">ADC Basah (100%)</label>
+                      <input
+                        type="number"
+                        id="cfg-adc-wet"
+                        class="mono"
+                        min="0"
+                        max="4095"
+                        required
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="cfg-max-pump">Batas Aman Pompa (dtk)</label>
+                      <input
+                        type="number"
+                        id="cfg-max-pump"
+                        class="mono"
+                        min="5"
+                        max="300"
+                        required
+                      />
+                    </div>
+                    <div class="field">
+                      <span class="field-label">Celah Histeresis</span>
+                      <span
+                        class="gap-readout mono"
+                        id="cfg-gap"
+                        data-tone="up"
+                        title="Ambang basah minimal 5% di atas ambang kering"
+                        >–</span
+                      >
+                    </div>
+                  </div>
+
+                  <div class="form-foot">
+                    <button
+                      type="submit"
+                      id="btn-save-config"
+                      class="btn btn-accent"
+                    >
+                      Simpan ke ESP32
+                    </button>
+                    <button
+                      type="button"
+                      id="btn-reset-form"
+                      class="btn btn-outline"
+                    >
+                      Kembalikan
+                    </button>
+                  </div>
+                  <p
+                    class="feedback"
+                    id="config-feedback"
+                    role="status"
+                    aria-live="polite"
+                  ></p>
+                </form>
+              </article>
+
+              <div class="stack">
+                <article class="card" aria-labelledby="h-cal-curve">
+                  <div class="card-head">
+                    <h2 class="card-title" id="h-cal-curve">
+                      Pemetaan ADC ke %
+                    </h2>
+                    <span class="card-meta mono push" id="cal-curve-meta"
+                      >–</span
+                    >
+                  </div>
+                  <div class="chart-wrap chart-wrap-sm">
+                    <canvas
+                      id="cal-canvas"
+                      role="img"
+                      aria-label="Kurva pemetaan ADC ke persen kelembaban"
+                    ></canvas>
+                  </div>
+                  <div class="legend" aria-hidden="true">
+                    <span><i class="lg-line"></i>Pemetaan</span>
+                    <span><i class="lg-dash" data-tone="down"></i>ON</span>
+                    <span><i class="lg-dash" data-tone="up"></i>OFF</span>
+                    <span><i class="lg-dot"></i>Bacaan kini</span>
+                  </div>
+                </article>
+
+                <article class="card" aria-labelledby="h-pins">
+                  <div class="card-head">
+                    <h2 class="card-title" id="h-pins">Pinout ESP32</h2>
+                    <span class="card-meta mono push"
+                      >ESP32-D0WD-V3 · COM9</span
+                    >
+                  </div>
+                  <div class="table-wrap">
+                    <table class="table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Komponen</th>
+                          <th scope="col">Pin</th>
+                          <th scope="col">Catatan</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td>Sensor HW-390 v2.0</td>
+                          <td class="mono">GPIO 34 · 3V3 · GND</td>
+                          <td class="mono">ADC1_CH6</td>
+                        </tr>
+                        <tr>
+                          <td>OLED 1.3&quot; SH1106G</td>
+                          <td class="mono">SDA 21 · SCL 22</td>
+                          <td class="mono">I2C 0x3C</td>
+                        </tr>
+                        <tr>
+                          <td>MOSFET Driver</td>
+                          <td class="mono">GPIO 26 · GND</td>
+                          <td>Active-HIGH</td>
+                        </tr>
+                        <tr>
+                          <td>Mini Pump 12V DC</td>
+                          <td class="mono">V+ / V- MOSFET</td>
+                          <td>Adaptor 12V, GND bersama</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============ DATABASE ============ -->
+          <section
+            class="view"
+            id="view-database"
+            data-view="database"
+            aria-labelledby="h-database"
+            hidden
+          >
+            <header class="view-head">
+              <div class="view-title-wrap">
+                <h1 id="h-database" class="view-title">Database</h1>
+                <div class="view-meta">
+                  <span class="pill mono" id="db-engine-meta">Memeriksa</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                id="btn-refresh-db"
+                class="btn btn-sm btn-outline"
+              >
+                <svg width="16" height="16" aria-hidden="true">
+                  <use href="#i-refresh" />
+                </svg>
+                <span>Muat Ulang</span>
+              </button>
+            </header>
+
+            <section class="card" aria-labelledby="h-db-tables">
+              <div class="card-head">
+                <h2 class="card-title" id="h-db-tables">Tabel</h2>
+                <span class="card-meta mono push" id="db-total-meta">–</span>
+              </div>
+              <div
+                class="db-tiles"
+                id="db-tiles"
+                role="group"
+                aria-label="Pilih tabel"
+              ></div>
+            </section>
+
+            <article class="card" aria-labelledby="h-db-preview">
+              <div class="card-head">
+                <h2 class="card-title mono" id="h-db-preview">
+                  irrigation_events
+                </h2>
+                <span class="card-meta push">10 baris terbaru</span>
+              </div>
+              <div id="db-empty" class="empty" hidden>
+                <strong>Tabel kosong</strong>
+                <span>Baris tercatat otomatis saat perangkat aktif.</span>
+              </div>
+              <div class="table-wrap" id="db-table-wrap" hidden>
+                <table class="table table-dense">
+                  <thead id="db-thead"></thead>
+                  <tbody id="db-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <dialog id="login-dialog" class="modal" aria-labelledby="login-title">
+      <form id="login-form" class="form" novalidate>
+        <div class="modal-head">
+          <span class="locked-icon" aria-hidden="true"
+            ><svg width="18" height="18"><use href="#i-shield" /></svg
+          ></span>
+          <h2 id="login-title" class="modal-title">Masuk Superadmin</h2>
+          <button
+            type="button"
+            id="btn-close-login"
+            class="icon-btn push"
+            aria-label="Tutup dialog login"
+          >
+            <svg width="16" height="16" aria-hidden="true">
+              <use href="#i-close" />
+            </svg>
+          </button>
+        </div>
+        <div id="login-error" class="inline-alert" role="alert" hidden></div>
+        <div class="field">
+          <label for="login-username">Username</label>
+          <input
+            type="text"
+            id="login-username"
+            name="username"
+            autocomplete="username"
+            required
+          />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input
+            type="password"
+            id="login-password"
+            name="password"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+        <button
+          type="submit"
+          id="btn-submit-login"
+          class="btn btn-accent btn-block"
+        >
+          Masuk
+        </button>
+      </form>
+    </dialog>
+
+    <div
+      id="live-announcer"
+      class="sr-only"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
+  </body>
+</html>
