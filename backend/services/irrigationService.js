@@ -568,6 +568,20 @@ class IrrigationService {
     return rows.reverse();
   }
 
+  async getReadingsForExport(limit = 500, deviceId = DEFAULT_DEVICE_ID) {
+    const safeLimit = Math.max(1, Math.min(2000, Number(limit) || 500));
+    const [rows] = await db.query(
+      `SELECT id, device_id, moisture_pct, adc_raw, soil_status, pump_on, mode,
+              safety_locked, override_active, recorded_at${db.isPostgres ? ", pump_run_sec, uptime_sec" : ""}
+       FROM telemetry_readings
+       WHERE device_id = ?
+       ORDER BY recorded_at DESC, id DESC
+       LIMIT ?`,
+      [deviceId, safeLimit],
+    );
+    return rows.reverse();
+  }
+
   async getEvents(limit = 50, category = "all", deviceId = DEFAULT_DEVICE_ID) {
     const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
     let filterSql = "";

@@ -1511,16 +1511,49 @@
                   <span class="meta-pill mono" id="hist-meta">–</span>
                 </div>
               </div>
-              <button
-                type="button"
-                id="btn-refresh-history"
-                class="btn btn-sm btn-outline"
-              >
-                <svg width="16" height="16" aria-hidden="true">
-                  <use href="#i-refresh" />
-                </svg>
-                <span>Muat Ulang</span>
-              </button>
+              <div class="tools">
+                <div
+                  class="seg seg-dark"
+                  role="group"
+                  aria-label="Format berkas ekspor"
+                >
+                  <button
+                    type="button"
+                    data-export-format="xlsx"
+                    aria-pressed="true"
+                  >
+                    XLSX
+                  </button>
+                  <button
+                    type="button"
+                    data-export-format="csv"
+                    aria-pressed="false"
+                  >
+                    CSV
+                  </button>
+                </div>
+                <a
+                  id="link-export-readings"
+                  href="/api/readings/export?format=xlsx&limit=500"
+                  class="btn btn-sm btn-primary"
+                  download
+                >
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#i-download" />
+                  </svg>
+                  <span id="export-readings-label">Ekspor Data XLSX</span>
+                </a>
+                <button
+                  type="button"
+                  id="btn-refresh-history"
+                  class="btn btn-sm btn-outline"
+                >
+                  <svg width="16" height="16" aria-hidden="true">
+                    <use href="#i-refresh" />
+                  </svg>
+                  <span>Muat Ulang</span>
+                </button>
+              </div>
             </header>
 
             <div class="grid-2 grid-5-7">
@@ -1606,14 +1639,14 @@
                   </div>
                   <a
                     id="link-export-csv"
-                    href="/api/events/export?category=all"
+                    href="/api/events/export?category=all&format=xlsx"
                     class="btn btn-sm btn-outline"
                     download
                   >
                     <svg width="16" height="16" aria-hidden="true">
                       <use href="#i-download" />
                     </svg>
-                    <span>Ekspor CSV</span>
+                    <span id="export-events-label">Ekspor XLSX</span>
                   </a>
                 </div>
               </div>

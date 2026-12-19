@@ -4,8 +4,29 @@ const irrigationService = require("../services/irrigationService");
 const mqttBridge = require("../services/mqttBridge");
 const telegramService = require("../services/telegramService");
 const streamHub = require("../services/streamHub");
+const { buildXlsx } = require("../services/xlsxBuilder");
 
 const DEVICE_ID = process.env.DEVICE_ID || "esp32-irrigation-01";
+const WIB_FORMATTER = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Jakarta",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hour12: false,
+});
+
+function splitWibTimestamp(value) {
+  const d = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(d.getTime())) {
+    return { tanggal: "", jam: "", iso: String(value ?? "") };
+  }
+  const formatted = WIB_FORMATTER.format(d);
+  const [tanggal, jam] = formatted.split(" ");
+  return { tanggal: tanggal || "", jam: jam || "", iso: d.toISOString() };
+}
 
 function csvEscape(value) {
   const str = value === null || value === undefined ? "" : String(value);
@@ -340,6 +361,239 @@ class IrrigationController {
     }
   }
 
+  async exportReadings(req, res) {
+    const format = String(req.query.format || "csv").toLowerCase();
+    if (!["csv", "xlsx"].includes(format)) {
+      return res
+        .status(400)
+        .json({ error: "Format ekspor harus csv atau xlsx." });
+    }
+    try {
+      const limit = Number(req.query.limit || 500);
+      const [rows, cfg, events] = await Promise.all([
+        irrigationService.getReadingsForExport(limit, DEVICE_ID),
+        irrigationService.getConfig(DEVICE_ID),
+        format === "xlsx"
+          ? irrigationService.getEvents(200, "all", DEVICE_ID)
+          : Promise.resolve([]),
+      ]);
+
+      const dryThr = Number(cfg?.dry_threshold ?? 40);
+      const columns = [
+        { key: "no", header: "No", width: 6 },
+        { key: "tanggal", header: "Tanggal (WIB)", width: 14 },
+        { key: "jam", header: "Jam (WIB)", width: 12 },
+        { key: "timestamp_iso", header: "Timestamp UTC", width: 25 },
+        { key: "device_id", header: "Device ID", width: 20 },
+        {
+          key: "kelembapan_tanah_pct",
+          header: "Kelembapan Tanah (%) [Field 1]",
+          width: 24,
+        },
+        { key: "adc_raw", header: "Nilai ADC (0-4095) [Field 2]", width: 22 },
+        { key: "status_tanah", header: "Status Tanah", width: 14 },
+        { key: "status_pompa", header: "Status Pompa [Field 3]", width: 18 },
+        {
+          key: "indikator_cukup_air",
+          header: "Indikator Cukup Air [Field 4]",
+          width: 22,
+        },
+        { key: "mode", header: "Mode", width: 10 },
+        { key: "durasi_pompa_dtk", header: "Durasi Pompa (dtk)", width: 18 },
+        { key: "kunci_pengaman", header: "Kunci Pengaman", width: 16 },
+        { key: "override_uji", header: "Mode Uji Override", width: 17 },
+        { key: "uptime_dtk", header: "Uptime (dtk)", width: 14 },
+        { key: "keterangan", header: "Keterangan", width: 30 },
+      ];
+
+      const mapped = rows.map((row, idx) => {
+        const ts = splitWibTimestamp(row.recorded_at);
+        const pct = Number(row.moisture_pct);
+        const adc = Number(row.adc_raw);
+        const pumpOn = Boolean(Number(row.pump_on));
+        const locked = Boolean(Number(row.safety_locked));
+        const overrideOn = Boolean(Number(row.override_active));
+        const noteParts = [];
+        if (overrideOn) noteParts.push("Uji override ADC");
+        if (locked) noteParts.push("Pompa terkunci (batas pengaman)");
+        else if (pumpOn) noteParts.push(`Penyiraman aktif (${row.mode})`);
+        else noteParts.push("Pemantauan normal");
+
+        return {
+          no: idx + 1,
+          tanggal: ts.tanggal,
+          jam: ts.jam,
+          timestamp_iso: ts.iso,
+          device_id: row.device_id || DEVICE_ID,
+          kelembapan_tanah_pct: pct,
+          adc_raw: adc,
+          status_tanah: row.soil_status,
+          status_pompa: pumpOn ? "ON" : "OFF",
+          indikator_cukup_air: pct >= dryThr ? 1 : 0,
+          mode: row.mode,
+          durasi_pompa_dtk:
+            row.pump_run_sec !== undefined && row.pump_run_sec !== null
+              ? Number(row.pump_run_sec)
+              : 0,
+          kunci_pengaman: locked ? "TERKUNCI" : "NORMAL",
+          override_uji: overrideOn ? "YA" : "TIDAK",
+          uptime_dtk:
+            row.uptime_sec !== undefined && row.uptime_sec !== null
+              ? Number(row.uptime_sec)
+              : "",
+          keterangan: noteParts.join("; "),
+        };
+      });
+
+      if (format === "csv") {
+        const headerLine = columns.map((c) => csvEscape(c.key)).join(",");
+        const bodyLines = mapped.map((r) =>
+          columns.map((c) => csvEscape(r[c.key])).join(","),
+        );
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader(
+          "Content-Disposition",
+          'attachment; filename="smart-irrigation-pengukuran.csv"',
+        );
+        res.send("\uFEFF" + [headerLine, ...bodyLines].join("\r\n"));
+        return;
+      }
+
+      const sheetRows = [...mapped];
+      if (mapped.length > 0) {
+        const pcts = mapped.map((r) => r.kelembapan_tanah_pct);
+        const adcs = mapped.map((r) => r.adc_raw);
+        const avg = (arr) =>
+          Number((arr.reduce((a, b) => a + b, 0) / arr.length).toFixed(2));
+        sheetRows.push(
+          {
+            __summary: true,
+            tanggal: "Rata-rata",
+            kelembapan_tanah_pct: avg(pcts),
+            adc_raw: avg(adcs),
+            keterangan: `Ringkasan dari ${mapped.length} sampel`,
+          },
+          {
+            __summary: true,
+            tanggal: "Minimum",
+            kelembapan_tanah_pct: Math.min(...pcts),
+            adc_raw: Math.min(...adcs),
+          },
+          {
+            __summary: true,
+            tanggal: "Maksimum",
+            kelembapan_tanah_pct: Math.max(...pcts),
+            adc_raw: Math.max(...adcs),
+          },
+        );
+      }
+
+      const calSheetRows = [
+        {
+          no: 1,
+          parameter: "Kalibrasi Kering (Udara / 0%)",
+          nilai: Number(cfg?.adc_dry ?? 3318),
+          satuan: "ADC (0-4095)",
+          keterangan: "Acuan kelembapan tanah 0%",
+        },
+        {
+          no: 2,
+          parameter: "Kalibrasi Basah (Jenuh Air / 100%)",
+          nilai: Number(cfg?.adc_wet ?? 1149),
+          satuan: "ADC (0-4095)",
+          keterangan: "Acuan kelembapan tanah 100%",
+        },
+        {
+          no: 3,
+          parameter: "Ambang Kering (Pompa ON)",
+          nilai: dryThr,
+          satuan: "%",
+          keterangan: "Pompa menyala otomatis bila < ambang kering",
+        },
+        {
+          no: 4,
+          parameter: "Ambang Basah (Pompa OFF)",
+          nilai: Number(cfg?.wet_threshold ?? 55),
+          satuan: "%",
+          keterangan: "Pompa mati otomatis bila >= ambang basah",
+        },
+        {
+          no: 5,
+          parameter: "Kunci Pengaman Pompa",
+          nilai: cfg?.safety_lock_enabled !== false ? "AKTIF" : "NONAKTIF",
+          satuan: "Boolean",
+          keterangan: `Batas durasi ${Number(cfg?.max_pump_sec ?? 30)} detik`,
+        },
+        {
+          no: 6,
+          parameter: "Mode Operasi Aktif",
+          nilai: cfg?.mode || "AUTO",
+          satuan: "Mode",
+          keterangan: `Device ${DEVICE_ID}`,
+        },
+      ];
+
+      const eventRows = events.map((row, idx) => {
+        const ts = splitWibTimestamp(row.created_at);
+        return {
+          no: idx + 1,
+          tanggal: ts.tanggal,
+          jam: ts.jam,
+          event_type: row.event_type,
+          moisture_pct:
+            row.moisture_pct !== null && row.moisture_pct !== undefined
+              ? Number(row.moisture_pct)
+              : "",
+          adc_raw:
+            row.adc_raw !== null && row.adc_raw !== undefined
+              ? Number(row.adc_raw)
+              : "",
+          detail: row.detail,
+        };
+      });
+
+      const xlsxBuf = buildXlsx([
+        { name: "Data_Pengukuran", columns, rows: sheetRows },
+        {
+          name: "Kalibrasi_Konfigurasi",
+          columns: [
+            { key: "no", header: "No", width: 6 },
+            { key: "parameter", header: "Parameter Kalibrasi", width: 32 },
+            { key: "nilai", header: "Nilai", width: 14 },
+            { key: "satuan", header: "Satuan", width: 16 },
+            { key: "keterangan", header: "Keterangan", width: 42 },
+          ],
+          rows: calSheetRows,
+        },
+        {
+          name: "Riwayat_Kejadian",
+          columns: [
+            { key: "no", header: "No", width: 6 },
+            { key: "tanggal", header: "Tanggal (WIB)", width: 14 },
+            { key: "jam", header: "Jam (WIB)", width: 12 },
+            { key: "event_type", header: "Jenis Kejadian", width: 18 },
+            { key: "moisture_pct", header: "Kelembapan (%)", width: 16 },
+            { key: "adc_raw", header: "Nilai ADC", width: 12 },
+            { key: "detail", header: "Detail Kejadian", width: 46 },
+          ],
+          rows: eventRows,
+        },
+      ]);
+
+      res.setHeader(
+        "Content-Type",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      );
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="smart-irrigation-laporan-pengujian.xlsx"',
+      );
+      res.send(xlsxBuf);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+
   async getEvents(req, res) {
     try {
       const limit = Number(req.query.limit || 50);
@@ -355,9 +609,60 @@ class IrrigationController {
   }
 
   async exportEventsCsv(req, res) {
+    const format = String(req.query.format || "csv").toLowerCase();
+    if (!["csv", "xlsx"].includes(format)) {
+      return res
+        .status(400)
+        .json({ error: "Format ekspor harus csv atau xlsx." });
+    }
     try {
       const category = String(req.query.category || "all");
       const rows = await irrigationService.getEvents(200, category, DEVICE_ID);
+      if (format === "xlsx") {
+        const columns = [
+          { key: "no", header: "No", width: 6 },
+          { key: "tanggal", header: "Tanggal (WIB)", width: 14 },
+          { key: "jam", header: "Jam (WIB)", width: 12 },
+          { key: "device_id", header: "Device ID", width: 20 },
+          { key: "event_type", header: "Jenis Kejadian", width: 18 },
+          { key: "moisture_pct", header: "Kelembapan (%)", width: 16 },
+          { key: "adc_raw", header: "Nilai ADC", width: 12 },
+          { key: "detail", header: "Detail Kejadian", width: 46 },
+        ];
+        const sheetRows = rows.map((row, idx) => {
+          const ts = splitWibTimestamp(row.created_at);
+          return {
+            no: idx + 1,
+            tanggal: ts.tanggal,
+            jam: ts.jam,
+            device_id: row.device_id,
+            event_type: row.event_type,
+            moisture_pct:
+              row.moisture_pct !== null && row.moisture_pct !== undefined
+                ? Number(row.moisture_pct)
+                : "",
+            adc_raw:
+              row.adc_raw !== null && row.adc_raw !== undefined
+                ? Number(row.adc_raw)
+                : "",
+            detail: row.detail,
+          };
+        });
+        const buf = buildXlsx([
+          { name: "Riwayat_Kejadian", columns, rows: sheetRows },
+        ]);
+        res.setHeader(
+          "Content-Type",
+          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        );
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="smart-irrigation-events-${category}.xlsx"`,
+        );
+        res.send(buf);
+        return;
+      }
+
       const headers = [
         "id",
         "created_at",
@@ -391,7 +696,7 @@ class IrrigationController {
         "Content-Disposition",
         `attachment; filename="smart-irrigation-events-${category}.csv"`,
       );
-      res.send(lines.join("\n"));
+      res.send("\uFEFF" + lines.join("\r\n"));
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

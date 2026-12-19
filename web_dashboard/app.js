@@ -79,6 +79,7 @@ const state = {
   hoverIdx: -1,
   clockOffset: 0,
   eventFilter: "all",
+  exportFormat: "xlsx",
   dbTable: "irrigation_events",
   streamLive: false,
   eventSource: null,
@@ -1669,11 +1670,22 @@ function fetchHistory() {
   fetchSessions();
 }
 
+function syncExportLinks() {
+  const fmt = state.exportFormat === "csv" ? "csv" : "xlsx";
+  const extLabel = fmt.toUpperCase();
+  const filter = state.eventFilter;
+  els["link-export-readings"].href =
+    `${API_BASE}/readings/export?format=${fmt}&limit=500`;
+  els["export-readings-label"].textContent = `Ekspor Data ${extLabel}`;
+  els["link-export-csv"].href =
+    `${API_BASE}/events/export?category=${encodeURIComponent(filter)}&format=${fmt}`;
+  els["export-events-label"].textContent = `Ekspor ${extLabel}`;
+}
+
 async function fetchEvents() {
   const seq = ++state.reqSeq.events;
   const filter = state.eventFilter;
-  els["link-export-csv"].href =
-    `${API_BASE}/events/export?category=${encodeURIComponent(filter)}`;
+  syncExportLinks();
   els["events-wrap"].classList.add("is-loading");
   try {
     const payload = await api(
@@ -3644,6 +3656,16 @@ function bindEvents() {
   canvas.addEventListener("blur", () => scrubTo(-1));
 
   // History
+  document.querySelectorAll("[data-export-format]").forEach((b) => {
+    b.addEventListener("click", () => {
+      state.exportFormat = b.dataset.exportFormat === "csv" ? "csv" : "xlsx";
+      document
+        .querySelectorAll("[data-export-format]")
+        .forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+      syncExportLinks();
+    });
+  });
+  syncExportLinks();
   document.querySelectorAll("[data-event-filter]").forEach((b) => {
     b.addEventListener("click", () => {
       state.eventFilter = b.dataset.eventFilter;

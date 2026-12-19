@@ -245,6 +245,25 @@ test("Vercel dashboard, Telegram registration, permissions and device delivery",
   assert.equal(status.telemetry.pump_run_sec, 8);
   assert.equal(status.telemetry.uptime_sec, 1234);
   assert.equal((await req("/readings")).length, 2);
+  const csvRes = await fetch(base + "/readings/export?format=csv&limit=10");
+  assert.equal(csvRes.status, 200);
+  const csvText = await csvRes.text();
+  assert(csvText.includes("kelembapan_tanah_pct"));
+  assert(csvText.includes("adc_raw"));
+  const xlsxRes = await fetch(base + "/readings/export?format=xlsx&limit=10");
+  assert.equal(xlsxRes.status, 200);
+  const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
+  assert.equal(xlsxBuf.subarray(0, 2).toString("utf8"), "PK");
+  const evXlsxRes = await fetch(
+    base + "/events/export?category=all&format=xlsx",
+  );
+  assert.equal(evXlsxRes.status, 200);
+  assert.equal(
+    Buffer.from(await evXlsxRes.arrayBuffer())
+      .subarray(0, 2)
+      .toString("utf8"),
+    "PK",
+  );
   assert.equal((await req("/events")).rows.length, 1);
   assert.equal((await req("/sessions")).length, 1);
   await req("/auth/logout", 200, {});

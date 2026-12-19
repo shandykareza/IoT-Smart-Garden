@@ -20,6 +20,9 @@ router.get("/status", authService.readSession, (req, res) =>
 );
 router.get("/stream", (req, res) => controller.streamTelemetry(req, res));
 router.get("/readings", (req, res) => controller.getReadings(req, res));
+router.get("/readings/export", (req, res) =>
+  controller.exportReadings(req, res),
+);
 router.get("/events", (req, res) => controller.getEvents(req, res));
 router.get("/events/export", (req, res) =>
   controller.exportEventsCsv(req, res),
