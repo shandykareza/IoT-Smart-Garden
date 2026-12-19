@@ -12,7 +12,17 @@ const app = express();
 const dashboardDir = path.join(__dirname, "..", "web_dashboard");
 
 app.set("trust proxy", 1);
-app.use(cors({ origin: true, credentials: true }));
+if (!process.env.VERCEL)
+  app.use(
+    cors({
+      origin: /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/,
+      credentials: true,
+    }),
+  );
+app.use("/api", (_req, res, next) => {
+  res.set("Cache-Control", "private, no-store");
+  next();
+});
 app.use(express.json({ limit: "256kb" }));
 app.use("/api", apiRoutes);
 

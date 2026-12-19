@@ -61,22 +61,23 @@ dependencies, built to `public/` by `npm run build`.
 
 ## Tokens (all pairs checked >= 4.5:1, see `## Contrast` below)
 
-| Token                   | Light                     | Dark                            | Use                            |
-| :---------------------- | :------------------------ | :------------------------------ | :----------------------------- |
-| `--page`                | `#F8F8F6`                 | `#0B0B0D`                       | canvas                         |
-| `--side`                | `#F2F2EF`                 | `#101013`                       | sidebar                        |
-| `--card`                | `#FFFFFF`                 | `#141417`                       | panels                         |
-| `--soft`                | `#F1F1EF`                 | `#1C1C20`                       | tracks, hover, segmented       |
-| `--ink`                 | `#17171A`                 | `#F3F3F5`                       | text                           |
-| `--ink-2`               | `#48484D`                 | `#C4C4CA`                       | secondary text                 |
-| `--muted`               | `#66666D`                 | `#94949E`                       | labels, axes                   |
-| `--line` / `--line-2`   | `rgba(0,0,0,.08)` / `.16` | `rgba(255,255,255,.09)` / `.18` | hairlines / inputs             |
-| `--accent`              | `#3E63DD`                 | `#7B96FF`                       | water, selection, focus, chart |
-| `--accent-btn`          | `#3E63DD`                 | `#3E63DD`                       | filled button bg (white text)  |
-| `--up`                  | `#0F7F57`                 | `#34C48B`                       | optimal, healthy               |
-| `--warn` / `--warn-ink` | `#C98A00` / `#8A5E00`     | `#F6B100` / `#F6B100`           | pending, stale, near cutoff    |
-| `--down` / `--down-btn` | `#C53036` / `#C53036`     | `#FF757A` / `#C53036`           | dry, locked, delete            |
-| `--tip`                 | `#1F2530`                 | `#2A3548`                       | tooltip (white text)           |
+| Token                       | Light                     | Dark                            | Use                                        |
+| :-------------------------- | :------------------------ | :------------------------------ | :----------------------------------------- |
+| `--page`                    | `#F8F8F6`                 | `#0B0B0D`                       | canvas                                     |
+| `--side`                    | `#F2F2EF`                 | `#101013`                       | sidebar                                    |
+| `--card`                    | `#FFFFFF`                 | `#141417`                       | panels                                     |
+| `--soft`                    | `#F1F1EF`                 | `#1C1C20`                       | tracks, hover, segmented                   |
+| `--ink`                     | `#17171A`                 | `#F3F3F5`                       | text                                       |
+| `--ink-2`                   | `#48484D`                 | `#C4C4CA`                       | secondary text                             |
+| `--muted`                   | `#66666D`                 | `#94949E`                       | labels, axes                               |
+| `--line` / `--line-2`       | `rgba(0,0,0,.08)` / `.16` | `rgba(255,255,255,.09)` / `.18` | hairlines / inputs                         |
+| `--accent`                  | `#3E63DD`                 | `#7B96FF`                       | water, selection, focus, chart             |
+| `--accent-btn`              | `#3E63DD`                 | `#3E63DD`                       | filled button bg (white text)              |
+| `--up`                      | `#0F7F57`                 | `#34C48B`                       | optimal, healthy                           |
+| `--warn` / `--warn-ink`     | `#C98A00` / `#8A5E00`     | `#F6B100` / `#F6B100`           | pending, stale, near cutoff                |
+| `--up-ink` / `--accent-ink` | `#0B6A48` / `#3050C8`     | `#34C48B` / `#7B96FF`           | text on up / accent tints (chips, avatars) |
+| `--down` / `--down-btn`     | `#C53036` / `#C53036`     | `#FF757A` / `#C53036`           | dry, locked, delete                        |
+| `--tip`                     | `#1F2530`                 | `#2A3548`                       | tooltip (white text)                       |
 
 Tints are `color-mix(in srgb, <token> N%, var(--card))`, so they follow the theme.
 
@@ -103,5 +104,11 @@ Tints are `color-mix(in srgb, <token> N%, var(--card))`, so they follow the them
 
 ## Contrast
 
-Checked with `scripts`-free Node one-off (WCAG relative luminance), both themes: ink/ink-2/muted on page, side,
-card, soft; white on accent-btn, down-btn, tip; warn-ink, down, up, accent text on their 12% tints over card.
+Checked 2026-12-19 with a one-off Node script (WCAG 2.x relative luminance), both themes, 0 failures below 4.5:1:
+ink / ink-2 / muted on page, side, card and soft; white on accent-btn, down-btn and tip; accent, up, down and
+warn-ink on card; chip text on its own tint (`up-ink` on up 13-15%, `accent-ink` on accent 11-14%, `down` on down
+10-12%, `warn-ink` on warn 18-22%); ink on the active nav fill; ink-2 on the alert tints; muted on the pending row
+and the selected database tile.
+
+Light mode needs the darker `--up-ink` / `--accent-ink` for text on tints: `--up` on its 13% tint is only 4.19:1
+and `--accent` on its 12% tint is 4.42:1.

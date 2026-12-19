@@ -17,7 +17,9 @@ function csvEscape(value) {
 
 async function dispatchDeviceCommand(command, source = "dashboard") {
   await irrigationService.enqueueCommand(command, source, DEVICE_ID);
-  const pub = await mqttBridge.publishControl(command).catch(() => ({ via: "queued" }));
+  const pub = await mqttBridge
+    .publishControl(command)
+    .catch(() => ({ via: "queued" }));
   return pub;
 }
 
@@ -40,7 +42,10 @@ telegramService.registerCommandHandler(async (baseCmd, user) => {
   }
 
   const canControl = user.role === "operator" || user.role === "superadmin";
-  if (["/pompa_on", "/pompa_off", "/auto", "/reset"].includes(baseCmd) && !canControl) {
+  if (
+    ["/pompa_on", "/pompa_off", "/auto", "/reset"].includes(baseCmd) &&
+    !canControl
+  ) {
     return "Role kamu adalah Viewer (khusus pemantauan). Hubungi Superadmin untuk akses Operator.";
   }
 
@@ -75,8 +80,15 @@ class IrrigationController {
 
   login(req, res) {
     const { username, password } = req.body || {};
+    if (!authService.isConfigured())
+      return res.status(503).json({
+        error:
+          "Atur ADMIN_PASSWORD dan SESSION_SECRET pada server sebelum masuk.",
+      });
     if (!authService.validateCredentials(username, password)) {
-      res.status(401).json({ error: "Username atau password Superadmin salah." });
+      res
+        .status(401)
+        .json({ error: "Username atau password Superadmin salah." });
       return;
     }
     authService.setSessionCookie(req, res, username);
@@ -99,11 +111,14 @@ class IrrigationController {
     try {
       config = await irrigationService.getConfig(DEVICE_ID);
       stats = await irrigationService.getTodayStats(DEVICE_ID);
-      telemetry = await irrigationService.getLatestTelemetryPersisted(DEVICE_ID);
+      telemetry =
+        await irrigationService.getLatestTelemetryPersisted(DEVICE_ID);
       telegramSummary = await telegramService.getUserSummary();
       dbConnected = true;
     } catch (err) {
-      dbError = err.message;
+      dbError = process.env.VERCEL
+        ? "Periksa koneksi DATABASE_URL."
+        : err.message;
       telemetry = irrigationService.getLatestTelemetry();
     }
 
@@ -135,7 +150,9 @@ class IrrigationController {
     res.flushHeaders();
 
     streamHub.addClient(res);
-    res.write(`event: mqtt_status\ndata: ${JSON.stringify(mqttBridge.getMqttState())}\n\n`);
+    res.write(
+      `event: mqtt_status\ndata: ${JSON.stringify(mqttBridge.getMqttState())}\n\n`,
+    );
     const latest = irrigationService.getLatestTelemetry();
     if (latest) {
       res.write(`event: telemetry\ndata: ${JSON.stringify(latest)}\n\n`);
@@ -154,7 +171,11 @@ class IrrigationController {
 
   async ingestTelemetry(req, res) {
     const requiredKey = (process.env.DEVICE_API_KEY || "").trim();
-    const providedKey = String(req.headers["x-device-key"] || req.query.key || "").trim();
+    const providedKey = String(
+      req.headers["x-device-key"] || req.query.key || "",
+    ).trim();
+    if (process.env.VERCEL && !requiredKey)
+      return res.status(503).json({ error: "DEVICE_API_KEY belum disetel." });
     if (requiredKey && providedKey !== requiredKey) {
       res.status(401).json({ error: "x-device-key tidak valid." });
       return;
@@ -162,12 +183,14 @@ class IrrigationController {
 
     try {
       const payload = req.body || {};
-      const { telemetry, event } = await irrigationService.processTelemetry(payload);
+      const { telemetry, event } =
+        await irrigationService.processTelemetry(payload);
       streamHub.broadcast("telemetry", telemetry);
       if (event) streamHub.broadcast("event", event);
 
       const deviceId = String(payload.device_id || DEVICE_ID);
-      const pendingCommand = await irrigationService.popPendingCommands(deviceId);
+      const pendingCommand =
+        await irrigationService.popPendingCommands(deviceId);
       const config = await irrigationService.getConfig(deviceId);
 
       res.json({
@@ -228,7 +251,9 @@ class IrrigationController {
         lines.push(
           [
             row.id,
-            row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
+            row.created_at instanceof Date
+              ? row.created_at.toISOString()
+              : row.created_at,
             row.device_id,
             row.event_type,
             row.moisture_pct,
@@ -236,14 +261,14 @@ class IrrigationController {
             row.detail,
           ]
             .map(csvEscape)
-            .join(",")
+            .join(","),
         );
       }
 
       res.setHeader("Content-Type", "text/csv; charset=utf-8");
       res.setHeader(
         "Content-Disposition",
-        `attachment; filename="smart-irrigation-events-${category}.csv"`
+        `attachment; filename="smart-irrigation-events-${category}.csv"`,
       );
       res.send(lines.join("\n"));
     } catch (err) {
@@ -253,7 +278,10 @@ class IrrigationController {
 
   async getSessions(req, res) {
     try {
-      const rows = await irrigationService.getSessions(Number(req.query.limit || 30), DEVICE_ID);
+      const rows = await irrigationService.getSessions(
+        Number(req.query.limit || 30),
+        DEVICE_ID,
+      );
       res.json(rows);
     } catch (err) {
       res.status(500).json({ error: err.message });
@@ -278,13 +306,25 @@ class IrrigationController {
     const mode = req.body.mode === "MANUAL" ? "MANUAL" : "AUTO";
 
     const errors = [];
-    if (!Number.isInteger(dryThreshold) || dryThreshold < 5 || dryThreshold > 90) {
+    if (
+      !Number.isInteger(dryThreshold) ||
+      dryThreshold < 5 ||
+      dryThreshold > 90
+    ) {
       errors.push("Batas kering harus 5 sampai 90%.");
     }
-    if (!Number.isInteger(wetThreshold) || wetThreshold < 10 || wetThreshold > 95) {
+    if (
+      !Number.isInteger(wetThreshold) ||
+      wetThreshold < 10 ||
+      wetThreshold > 95
+    ) {
       errors.push("Batas basah harus 10 sampai 95%.");
     }
-    if (Number.isInteger(dryThreshold) && Number.isInteger(wetThreshold) && wetThreshold < dryThreshold + 5) {
+    if (
+      Number.isInteger(dryThreshold) &&
+      Number.isInteger(wetThreshold) &&
+      wetThreshold < dryThreshold + 5
+    ) {
       errors.push("Batas basah harus minimal 5% di atas batas kering.");
     }
     if (!Number.isInteger(adcDry) || adcDry < 0 || adcDry > 4095) {
@@ -293,7 +333,11 @@ class IrrigationController {
     if (!Number.isInteger(adcWet) || adcWet < 0 || adcWet > 4095) {
       errors.push("ADC basah harus 0 sampai 4095.");
     }
-    if (Number.isInteger(adcDry) && Number.isInteger(adcWet) && adcDry === adcWet) {
+    if (
+      Number.isInteger(adcDry) &&
+      Number.isInteger(adcWet) &&
+      adcDry === adcWet
+    ) {
       errors.push("ADC kering dan basah tidak boleh sama.");
     }
     if (!Number.isInteger(maxPumpSec) || maxPumpSec < 5 || maxPumpSec > 300) {
@@ -315,7 +359,7 @@ class IrrigationController {
           max_pump_sec: maxPumpSec,
           mode,
         },
-        DEVICE_ID
+        DEVICE_ID,
       );
 
       const dispatch = await dispatchDeviceCommand(
@@ -326,7 +370,7 @@ class IrrigationController {
           adc_wet: adcWet,
           max_pump_sec: maxPumpSec,
         },
-        "dashboard"
+        "dashboard",
       );
 
       res.json({
@@ -351,7 +395,14 @@ class IrrigationController {
       command.mode = normalized;
     }
 
-    if (body.pump_on !== undefined) command.pump_on = Boolean(body.pump_on);
+    for (const key of ["pump_on", "reset_safety", "override_active"]) {
+      if (body[key] !== undefined && typeof body[key] !== "boolean") {
+        return res
+          .status(400)
+          .json({ error: `${key} harus bernilai true atau false.` });
+      }
+    }
+    if (body.pump_on !== undefined) command.pump_on = body.pump_on;
     if (body.reset_safety === true) command.reset_safety = true;
 
     if (body.override_active !== undefined) {
@@ -383,16 +434,16 @@ class IrrigationController {
           "OVERRIDE_SET",
           null,
           command.override_adc ?? null,
-          detail
+          detail,
         );
         streamHub.broadcast("event", ev);
       }
 
       if (command.mode) {
-        await db.query("UPDATE device_config SET mode = ? WHERE device_id = ?", [
-          command.mode,
-          DEVICE_ID,
-        ]);
+        await db.query(
+          "UPDATE device_config SET mode = ? WHERE device_id = ?",
+          [command.mode, DEVICE_ID],
+        );
       }
 
       res.json({ ok: true, delivery: dispatch.via, command });
@@ -406,7 +457,7 @@ class IrrigationController {
       const [users, autoApprove, webhookInfo] = await Promise.all([
         telegramService.listUsers(),
         telegramService.getAutoApproveSetting(),
-        telegramService.getWebhookInfo(),
+        req.query.brief === "1" ? null : telegramService.getWebhookInfo(),
       ]);
       res.json({
         bot_configured: telegramService.isConfigured(),
@@ -430,7 +481,10 @@ class IrrigationController {
 
   async updateTelegramUser(req, res) {
     try {
-      const user = await telegramService.updateUser(req.params.chatId, req.body || {});
+      const user = await telegramService.updateUser(
+        req.params.chatId,
+        req.body || {},
+      );
       res.json({ ok: true, user });
     } catch (err) {
       res.status(400).json({ error: err.message });
@@ -486,6 +540,10 @@ class IrrigationController {
       }
 
       const secret = process.env.TELEGRAM_WEBHOOK_SECRET || "";
+      if (!/^[A-Za-z0-9_-]{1,256}$/.test(secret))
+        return res.status(503).json({
+          error: "Atur TELEGRAM_WEBHOOK_SECRET sebelum memasang webhook.",
+        });
       const result = await telegramService.setWebhook(targetUrl, secret);
       res.json({ ok: true, ...result });
     } catch (err) {
@@ -496,7 +554,7 @@ class IrrigationController {
   async handleTelegramWebhook(req, res) {
     const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET || "";
     const providedSecret = req.headers["x-telegram-bot-api-secret-token"] || "";
-    if (expectedSecret && providedSecret !== expectedSecret) {
+    if (!expectedSecret || providedSecret !== expectedSecret) {
       res.status(401).json({ error: "Invalid webhook secret" });
       return;
     }
@@ -506,13 +564,17 @@ class IrrigationController {
       res.json({ ok: true });
     } catch (err) {
       console.error("[TELEGRAM WEBHOOK] Error:", err.message);
-      res.status(200).json({ ok: true });
+      res.status(503).json({ ok: false });
     }
   }
 
   async getDatabaseStatus(req, res) {
     try {
       const table = String(req.query.table || "irrigation_events");
+      if (table === "telegram_users" && !authService.getSession(req))
+        return res
+          .status(401)
+          .json({ error: "Masuk untuk melihat pengguna Telegram." });
       const monitor = await irrigationService.getDatabaseMonitor(table);
       res.json(monitor);
     } catch (err) {
@@ -528,7 +590,8 @@ class IrrigationController {
         runtime: process.env.VERCEL ? "vercel" : "local",
         database_engine: db.engineName,
         mqtt: mqttBridge.getMqttState(),
-        last_telemetry: await irrigationService.getLatestTelemetryPersisted(DEVICE_ID),
+        last_telemetry:
+          await irrigationService.getLatestTelemetryPersisted(DEVICE_ID),
       });
     } catch (err) {
       res.status(500).json({

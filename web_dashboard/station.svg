@@ -1,0 +1,939 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" class="station-art" role="img" aria-label="Ilustrasi stasiun irigasi: reservoir air, pompa 12V, pot tanaman dengan sensor HW-390, ESP32, OLED SH1106G, modul MOSFET, dan adaptor 12V">
+  <title>Stasiun irigasi ESP32</title>
+  <desc>Air mengalir dari tangki melalui pompa R385 ke akar tanaman. Probe HW-390 terhubung ke GPIO 34. ESP32 meneruskan data ke OLED melalui I2C dan mengendalikan pompa 12 V melalui IRF520 pada GPIO 26.</desc>
+  <defs>
+    <!-- Studio light, machined finishes and contact shadows -->
+    <radialGradient id="st-shadow" cx=".5" cy=".5" r=".5">
+      <stop offset="0%" stop-color="#382d25" stop-opacity=".62" />
+      <stop offset="46%" stop-color="#382d25" stop-opacity=".34" />
+      <stop offset="77%" stop-color="#382d25" stop-opacity=".09" />
+      <stop offset="100%" stop-color="#382d25" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="st-base">
+      <stop offset="0%" stop-color="#e3e2df" />
+      <stop offset="10%" stop-color="#fffffd" />
+      <stop offset="28%" stop-color="#e8e5df" />
+      <stop offset="71%" stop-color="#c9c6c3" />
+      <stop offset="91%" stop-color="#b7b7b7" />
+      <stop offset="100%" stop-color="#eeede9" />
+    </linearGradient>
+    <radialGradient id="st-ceramic" cx=".43" cy=".36" r=".68">
+      <stop offset="0%" stop-color="#fffffd" />
+      <stop offset="57%" stop-color="#faf9f6" />
+      <stop offset="92%" stop-color="#e3dfd8" />
+      <stop offset="100%" stop-color="#f8f7f3" />
+    </radialGradient>
+    <linearGradient id="st-alloy" x2="0" y2="1">
+      <stop offset="0%" stop-color="#666e79" />
+      <stop offset="9%" stop-color="#c5cbd0" />
+      <stop offset="21%" stop-color="#ffffff" />
+      <stop offset="31%" stop-color="#e3e6e8" />
+      <stop offset="54%" stop-color="#949eab" />
+      <stop offset="65%" stop-color="#697581" />
+      <stop offset="80%" stop-color="#39424c" />
+      <stop offset="92%" stop-color="#7d8994" />
+      <stop offset="100%" stop-color="#e2e4e3" />
+    </linearGradient>
+    <linearGradient id="st-steel">
+      <stop offset="0%" stop-color="#6b7583" />
+      <stop offset="19%" stop-color="#fdfbf5" />
+      <stop offset="41%" stop-color="#bfc8d0" />
+      <stop offset="60%" stop-color="#78838f" />
+      <stop offset="75%" stop-color="#4a525c" />
+      <stop offset="94%" stop-color="#c4ccd2" />
+      <stop offset="100%" stop-color="#818992" />
+    </linearGradient>
+    <linearGradient id="st-satin" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a7b0b9" />
+      <stop offset="24%" stop-color="#fdfdf9" />
+      <stop offset="44%" stop-color="#d4d9dc" />
+      <stop offset="74%" stop-color="#a0aab5" />
+      <stop offset="100%" stop-color="#e5e8e8" />
+    </linearGradient>
+    <linearGradient id="st-gold">
+      <stop offset="0%" stop-color="#8f501c" />
+      <stop offset="17%" stop-color="#f4b866" />
+      <stop offset="32%" stop-color="#fff2b0" />
+      <stop offset="58%" stop-color="#e59c3b" />
+      <stop offset="80%" stop-color="#98541f" />
+      <stop offset="100%" stop-color="#fcc765" />
+    </linearGradient>
+    <linearGradient id="st-copper" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a7582b" />
+      <stop offset="23%" stop-color="#f7bb72" />
+      <stop offset="31%" stop-color="#ffe5a4" />
+      <stop offset="53%" stop-color="#c87c43" />
+      <stop offset="76%" stop-color="#93512a" />
+      <stop offset="100%" stop-color="#fcd790" />
+    </linearGradient>
+    <linearGradient id="st-graphite" x2="1" y2="1">
+      <stop offset="0%" stop-color="#505967" />
+      <stop offset="28%" stop-color="#333b45" />
+      <stop offset="57%" stop-color="#212831" />
+      <stop offset="86%" stop-color="#10151c" />
+      <stop offset="100%" stop-color="#2c343b" />
+    </linearGradient>
+    <linearGradient id="st-shell" x2="0" y2="1">
+      <stop offset="0%" stop-color="#9ca4ae" />
+      <stop offset="6%" stop-color="#575f6a" />
+      <stop offset="22%" stop-color="#303842" />
+      <stop offset="52%" stop-color="#232933" />
+      <stop offset="89%" stop-color="#191f27" />
+      <stop offset="100%" stop-color="#0f131a" />
+    </linearGradient>
+    <linearGradient id="st-black">
+      <stop offset="0%" stop-color="#242b32" />
+      <stop offset="24%" stop-color="#0d1117" />
+      <stop offset="46%" stop-color="#39434d" />
+      <stop offset="75%" stop-color="#171c22" />
+      <stop offset="100%" stop-color="#090e13" />
+    </linearGradient>
+    <linearGradient id="st-blue" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3167b9" />
+      <stop offset="24%" stop-color="#154691" />
+      <stop offset="66%" stop-color="#0d3577" />
+      <stop offset="100%" stop-color="#062356" />
+    </linearGradient>
+    <linearGradient id="st-pcb" x2="1" y2="1">
+      <stop offset="0%" stop-color="#303b43" />
+      <stop offset="50%" stop-color="#1f262e" />
+      <stop offset="100%" stop-color="#14191f" />
+    </linearGradient>
+    <linearGradient id="st-red" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ea5752" />
+      <stop offset="33%" stop-color="#c53036" />
+      <stop offset="67%" stop-color="#9e1928" />
+      <stop offset="100%" stop-color="#751224" />
+    </linearGradient>
+    <linearGradient id="st-green" x2="0" y2="1">
+      <stop offset="0%" stop-color="#80d49e" />
+      <stop offset="18%" stop-color="#40b47d" />
+      <stop offset="57%" stop-color="#139568" />
+      <stop offset="79%" stop-color="#0f7f57" />
+      <stop offset="100%" stop-color="#075337" />
+    </linearGradient>
+    <radialGradient id="st-lens" cx=".35" cy=".25" r=".8">
+      <stop offset="0%" stop-color="#9ee9ff" />
+      <stop offset="20%" stop-color="#389ddc" />
+      <stop offset="65%" stop-color="#2054bc" />
+      <stop offset="100%" stop-color="#092964" />
+    </radialGradient>
+    <radialGradient id="st-led" cx=".4" cy=".4" r=".6">
+      <stop offset="0%" stop-color="#ddffff" />
+      <stop offset="28%" stop-color="#67eaff" />
+      <stop offset="48%" stop-color="#2c8cff" />
+      <stop offset="81%" stop-color="#2245bc" />
+      <stop offset="100%" stop-color="#193174" />
+    </radialGradient>
+    <linearGradient id="st-water" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a1e5fb" />
+      <stop offset="18%" stop-color="#4ba5ef" />
+      <stop offset="45%" stop-color="#3889e0" />
+      <stop offset="67%" stop-color="#2869cf" />
+      <stop offset="90%" stop-color="#19469e" />
+      <stop offset="100%" stop-color="#65b9f9" />
+    </linearGradient>
+    <linearGradient id="st-refraction">
+      <stop offset="0%" stop-color="#07346d" stop-opacity=".7" />
+      <stop offset="6%" stop-color="#55c9ff" stop-opacity=".75" />
+      <stop offset="9%" stop-color="#b2f6ff" stop-opacity=".38" />
+      <stop offset="15%" stop-color="#98ecff" stop-opacity=".06" />
+      <stop offset="31%" stop-color="#4a9ff4" stop-opacity=".2" />
+      <stop offset="66%" stop-color="#3e63dd" stop-opacity=".36" />
+      <stop offset="82%" stop-color="#135eb6" stop-opacity=".75" />
+      <stop offset="88%" stop-color="#66d8ff" stop-opacity=".6" />
+      <stop offset="93%" stop-color="#07367d" stop-opacity=".66" />
+      <stop offset="100%" stop-color="#5ecbfa" stop-opacity=".55" />
+    </linearGradient>
+    <linearGradient id="st-glass">
+      <stop offset="0%" stop-color="#97a7b4" stop-opacity=".9" />
+      <stop offset="3%" stop-color="#ffffff" stop-opacity=".88" />
+      <stop offset="7%" stop-color="#c5e7ff" stop-opacity=".26" />
+      <stop offset="19%" stop-color="#ffffff" stop-opacity=".54" />
+      <stop offset="42%" stop-color="#dce2e8" stop-opacity=".27" />
+      <stop offset="76%" stop-color="#8fabbf" stop-opacity=".4" />
+      <stop offset="87%" stop-color="#ffffff" stop-opacity=".73" />
+      <stop offset="96%" stop-color="#798997" stop-opacity=".6" />
+      <stop offset="100%" stop-color="#e5f5ff" stop-opacity=".9" />
+    </linearGradient>
+    <linearGradient id="st-surface" x2="1" y2="1">
+      <stop offset="0%" stop-color="#e4ffff" />
+      <stop offset="40%" stop-color="#7ad3fb" />
+      <stop offset="79%" stop-color="#308de3" />
+      <stop offset="100%" stop-color="#8edafa" />
+    </linearGradient>
+    <linearGradient id="st-tube" x2="1" y2="1">
+      <stop offset="0%" stop-color="#768d9f" />
+      <stop offset="18%" stop-color="#e8f6ff" />
+      <stop offset="48%" stop-color="#9db4c6" />
+      <stop offset="64%" stop-color="#f4faff" />
+      <stop offset="100%" stop-color="#7b98ae" />
+    </linearGradient>
+    <linearGradient id="st-clay">
+      <stop offset="0%" stop-color="#8e391f" />
+      <stop offset="7%" stop-color="#c1572c" />
+      <stop offset="23%" stop-color="#ed8a50" />
+      <stop offset="33%" stop-color="#f1955f" />
+      <stop offset="58%" stop-color="#d06131" />
+      <stop offset="78%" stop-color="#b54c27" />
+      <stop offset="93%" stop-color="#8d351a" />
+      <stop offset="100%" stop-color="#b75227" />
+    </linearGradient>
+    <linearGradient id="st-edge">
+      <stop offset="0%" stop-color="#be5027" />
+      <stop offset="29%" stop-color="#f48f50" />
+      <stop offset="49%" stop-color="#f59d63" />
+      <stop offset="79%" stop-color="#e16731" />
+      <stop offset="100%" stop-color="#a43c1b" />
+    </linearGradient>
+    <radialGradient id="st-loam" cx=".39" cy=".4" r=".65">
+      <stop offset="0%" stop-color="#926042" />
+      <stop offset="35%" stop-color="#62402c" />
+      <stop offset="72%" stop-color="#483023" />
+      <stop offset="100%" stop-color="#271c18" />
+    </radialGradient>
+    <linearGradient id="st-earth" x2="0" y2="1">
+      <stop offset="0%" stop-color="#402b22" />
+      <stop offset="12%" stop-color="#69412d" />
+      <stop offset="41%" stop-color="#4a2e21" />
+      <stop offset="73%" stop-color="#352926" />
+      <stop offset="100%" stop-color="#29211c" />
+    </linearGradient>
+    <linearGradient id="st-root" x2="0" y2="1">
+      <stop offset="0%" stop-color="#efd497" />
+      <stop offset="50%" stop-color="#e4b16f" />
+      <stop offset="100%" stop-color="#ab7955" />
+    </linearGradient>
+    <linearGradient id="st-leaf" x2="1" y2="1">
+      <stop offset="0%" stop-color="#d6e979" />
+      <stop offset="18%" stop-color="#8ac450" />
+      <stop offset="42%" stop-color="#359348" />
+      <stop offset="63%" stop-color="#0f7f57" />
+      <stop offset="91%" stop-color="#06513d" />
+      <stop offset="100%" stop-color="#497f3d" />
+    </linearGradient>
+    <linearGradient id="st-fern" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b5d95d" />
+      <stop offset="26%" stop-color="#63ac3d" />
+      <stop offset="55%" stop-color="#257e37" />
+      <stop offset="91%" stop-color="#085336" />
+      <stop offset="100%" stop-color="#134b22" />
+    </linearGradient>
+    <linearGradient id="st-jade" x2="1" y2="1">
+      <stop offset="0%" stop-color="#9edc7d" />
+      <stop offset="23%" stop-color="#39a465" />
+      <stop offset="52%" stop-color="#08784f" />
+      <stop offset="87%" stop-color="#024934" />
+      <stop offset="100%" stop-color="#136243" />
+    </linearGradient>
+    <linearGradient id="st-fold" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#102b21" stop-opacity=".42" />
+      <stop offset="37%" stop-color="#003c23" stop-opacity=".56" />
+      <stop offset="81%" stop-color="#78a834" stop-opacity=".08" />
+      <stop offset="100%" stop-color="#d0e997" stop-opacity=".42" />
+    </linearGradient>
+    <linearGradient id="st-glaze" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity=".75" />
+      <stop offset="39%" stop-color="#ffffff" stop-opacity=".04" />
+      <stop offset="65%" stop-color="#ffffff" stop-opacity="0" />
+      <stop offset="100%" stop-color="#ffffff" stop-opacity=".24" />
+    </linearGradient>
+    <pattern id="st-brush" width="9" height="3" patternUnits="userSpaceOnUse">
+      <path d="M0 .3H9M0 1.8H6" stroke="#fff" stroke-width=".36" opacity=".46" />
+      <path d="M3 1H9M0 2.6H5" stroke="#1b2935" stroke-width=".3" opacity=".32" />
+    </pattern>
+
+    <!-- Reusable fasteners, terminal blocks and soldered parts -->
+    <g id="st-bolt">
+      <circle r="4.2" fill="#141b23" stroke="#89939e" stroke-width=".5" />
+      <circle r="3.35" cy="-.35" fill="url(#st-satin)" stroke="#f2f4f4" stroke-width=".45" />
+      <path d="M-1.9 -.4l1-1.6H1l1 1.6-1 1.7H-1Z" fill="#242c33" />
+      <path d="M-1.8 -.4l.9 1.6H1" fill="none" stroke="#848c93" stroke-width=".5" />
+    </g>
+    <g id="st-screw">
+      <ellipse rx="5.7" ry="4.65" fill="#073629" stroke="#8fd2a0" stroke-width=".6" />
+      <ellipse rx="4.55" ry="3.82" cy=".3" fill="url(#st-satin)" stroke="#293431" stroke-width=".6" />
+      <path d="M-3 2.8L3.8 -1.6" stroke="#fff" stroke-width="1.45" />
+      <path d="M-3.5 2.25L3.3 -2.15" stroke="#343936" stroke-width="1.45" />
+    </g>
+    <g id="st-clamp">
+      <rect x="-8" y="-6" width="16" height="17" rx="1.3" fill="#075639" stroke="#063626" stroke-width=".7" />
+      <rect x="-7.8" y="-6.7" width="15.6" height="12" rx="1.4" fill="url(#st-green)" stroke="#84dcab" stroke-width=".45" />
+      <use href="#st-screw" y="-.7" />
+      <path d="M-7.3 6V9M7.3 6V9" stroke="#52bd8c" stroke-width=".9" />
+      <rect x="-4.5" y="6.1" width="9" height="4.4" rx=".65" fill="#08251e" stroke="#269465" stroke-width=".6" />
+      <path d="M-3.4 7H3.4" stroke="#c7aa70" stroke-width=".9" />
+    </g>
+    <g id="st-pin">
+      <circle r="2.32" fill="#a57234" stroke="#efd19a" stroke-width=".5" />
+      <path d="M-1.35 -1.3h2.7v2.7h-2.7Z" fill="url(#st-gold)" />
+    </g>
+    <g id="st-smd">
+      <rect width="6" height="3" rx=".55" fill="url(#st-alloy)" />
+      <rect x="1.25" y="-.12" width="3.5" height="3.1" rx=".3" fill="#151719" stroke="#596067" stroke-width=".25" />
+    </g>
+    <g id="st-key">
+      <rect x="-5.3" y="-3.9" width="10.6" height="8.5" rx="1" fill="#090c0e" />
+      <rect x="-5.3" y="-4.8" width="10.6" height="8" rx="1" fill="url(#st-satin)" />
+      <circle cy="-.5" r="3.4" fill="#101215" />
+      <circle cy="-1.45" r="2.85" fill="url(#st-graphite)" stroke="#454853" stroke-width=".45" />
+    </g>
+    <g id="st-barb">
+      <path d="M-5 -13H5V0H8V8H-8V0H-5Z" fill="url(#st-black)" stroke="#121a22" stroke-width=".6" />
+      <path d="M-6 -10H6L7 -6H-7ZM-6 -5H6L7 -1H-7Z" fill="url(#st-gold)" stroke="#82511f" stroke-width=".5" />
+      <rect x="-8" y="1" width="16" height="2.4" rx="1" fill="url(#st-steel)" />
+    </g>
+    <g id="st-bubble">
+      <circle r="2.4" fill="url(#st-lens)" fill-opacity=".42" stroke="#d7f7ff" stroke-opacity=".65" stroke-width=".52" />
+      <circle r=".8" cx="-.7" cy="-1.1" fill="#fff" opacity=".94" />
+      <path d="M.4 1.8Q1.5 1.5 1.8 .25" fill="none" stroke="#87e3ff" stroke-width=".55" />
+    </g>
+
+    <!-- Fired clay, cut soil and foliage. Leaf coordinates run from petiole to tip. -->
+    <pattern id="st-grain" width="31" height="23" patternUnits="userSpaceOnUse">
+      <path d="M2 6l2-2 4 1-3 3ZM14 14l3-1 3 3-5 1ZM24 4l3 1-1 2-5-1ZM0 20l5-1-1 2Z" fill="#150f0b" opacity=".54" />
+      <path d="M8 13l3-2 2 1-1 2ZM15 3l4 1-2 2ZM22 20l3-3 3 1-3 3Z" fill="#b48456" opacity=".58" />
+      <path d="M1 11l1 1M20 9l-1 1M9 19l2 1M28 12h1" stroke="#efc68a" stroke-width="1.3" opacity=".48" />
+    </pattern>
+    <pattern id="st-clay-dust" width="13" height="9" patternUnits="userSpaceOnUse">
+      <path d="M2 1h1M11 3h.6M4 7h.6" stroke="#fff4d3" stroke-width=".85" opacity=".28" />
+      <path d="M6 3h.7M1 5h.7M9 8h1" stroke="#572608" stroke-width=".8" opacity=".3" />
+    </pattern>
+    <clipPath id="st-section">
+      <path d="M441 350Q509 360 574 344L550 463Q506 474 456 466Z" />
+    </clipPath>
+    <g id="st-pebble">
+      <path d="M-8 0Q-7-5-1-5Q5-6 8-1Q10 4 3 5Q-7 7-8 0Z" fill="url(#st-loam)" stroke="#281f19" stroke-width=".8" />
+      <path d="M-6-1Q-3-5 2-4L5-2Q0-3-4 1Z" fill="#ebc39b" opacity=".42" />
+    </g>
+    <radialGradient id="st-basil-light" cx=".43" cy=".14" r=".92">
+      <stop offset="0%" stop-color="#b3db65" />
+      <stop offset="26%" stop-color="#80bb42" />
+      <stop offset="48%" stop-color="#309242" />
+      <stop offset="67%" stop-color="#107248" />
+      <stop offset="86%" stop-color="#064932" />
+      <stop offset="100%" stop-color="#073b2b" />
+    </radialGradient>
+    <radialGradient id="st-blade-shine" cx=".5" cy=".5" r=".5">
+      <stop offset="0%" stop-color="#f0ffbd" stop-opacity=".46" />
+      <stop offset="52%" stop-color="#f0ffbd" stop-opacity=".07" />
+      <stop offset="100%" stop-color="#f0ffbd" stop-opacity="0" />
+    </radialGradient>
+    <g id="st-basil">
+      <path d="M0 0C-4-22 15-41 37-44C61-49 86-33 96-14Q102-4 108 11Q96 4 79 8C54 15 33 8 24 3Q14-3 0 0Z" fill="url(#st-basil-light)" stroke="#69a258" stroke-width=".7" />
+      <path d="M0 0Q45-53 108 11Q96 4 79 8C54 15 33 8 24 3Q14-3 0 0Z" fill="url(#st-fold)" />
+      <ellipse cx="39" cy="-33" rx="26" ry="9" transform="rotate(-14 39 -33)" fill="url(#st-blade-shine)" />
+      <g fill="none" stroke="#d9ed9c" stroke-linecap="round">
+        <path d="M0 0Q45-53 106 9" stroke-width="1.45" opacity=".78" />
+        <path d="M15-13Q23-34 45-42M31-21Q42-35 56-40M50-24Q64-33 74-30M70-19Q78-23 88-18M12-11Q27-12 40 4M25-18Q51-17 59 5M39-22Q67-22 76 2M57-22Q80-15 88 1M74-17L97 1" stroke-width=".94" opacity=".46" />
+      </g>
+    </g>
+    <g id="st-blade">
+      <path d="M0 0C-6-7-19-9-22-27C-26-51-12-68 3-78Q10-83 14-90C10-71 25-64 24-44C24-23 12-12 0 0Z" stroke="#6ca55c" stroke-width=".6" />
+      <path d="M0 0C8-22-7-49 14-90C10-71 25-64 24-44C24-23 12-12 0 0Z" fill="url(#st-fold)" />
+      <path d="M-19-25Q-21-53-3-67L-7-59Q-16-44-19-25" fill="#f6ffc1" opacity=".22" />
+      <g fill="none" stroke="#d6ec90" stroke-linecap="round">
+        <path d="M0 0C7-23-6-51 13-88" stroke-width="1.3" opacity=".81" />
+        <path d="M2-15Q-12-28-17-27M2-28Q-11-41-18-42M2-41Q-6-54-12-55M4-54L-3-67M2-20Q12-26 18-38M2-35Q14-42 19-54M4-50Q12-54 16-66M8-68L14-75" stroke-width=".85" opacity=".45" />
+      </g>
+    </g>
+    <g id="st-leaflet">
+      <path d="M0 0C-1-10-7-38 18-51C40-64 63-53 81-39Q91-32 98-31C81-30 73-16 53-9C34-2 20-12 0 0Z" stroke="#82ba5e" stroke-width=".65" />
+      <path d="M0 0Q36-55 98-31C81-30 73-16 53-9C34-2 20-12 0 0Z" fill="url(#st-fold)" />
+      <g fill="none" stroke="#e2f7aa" stroke-linecap="round">
+        <path d="M0 0Q36-55 96-31" opacity=".87" stroke-width="1.45" />
+        <path d="M14-17Q31-16 38-11M25-25Q42-25 53-15M40-32Q57-31 65-22M54-36Q70-34 76-29M12-15Q11-32 23-45M26-26Q28-43 42-51M42-32Q47-42 56-47M60-36L67-41" opacity=".46" stroke-width="1" />
+        <path d="M14-42Q28-57 52-51" stroke-width="2.1" opacity=".22" />
+      </g>
+    </g>
+
+    <!-- Conductor centerlines for insulation, highlights and contact shadows. -->
+    <path id="st-soil-ground" d="M534 238C534 166 627 162 650 235S670 342 686 364Q692 372 692 378" />
+    <path id="st-soil-vcc" d="M543 238C543 178 620 173 643 238S663 345 672 365Q676 374 676 378" />
+    <path id="st-soil-aout" d="M552 238C552 190 614 186 636 241S653 346 658 365Q660 373 660 378" />
+    <path id="st-oled-ground" d="M723 222C723 144 793 137 793 215C793 307 868 273 868 378" />
+    <path id="st-oled-vcc" d="M737 222C737 158 787 154 787 217C787 307 852 282 852 378" />
+    <path id="st-oled-scl" d="M751 222C751 171 781 171 781 219C781 308 836 291 836 378" />
+    <path id="st-oled-sda" d="M765 222C765 185 775 190 775 222C775 309 820 300 820 378" />
+    <path id="st-motor-plus" d="M226 444C245 514 446 527 553 504C580 503 575 492 598 492" />
+    <path id="st-motor-minus" d="M226 457C239 520 431 536 556 511C579 512 586 508 598 508" />
+    <path id="st-vin-plus" d="M747 510C721 510 719 492 696 492" />
+    <path id="st-vin-minus" d="M747 514C716 514 714 508 696 508" />
+    <path id="st-sig" d="M680 462C680 481 658 473 658 490" />
+    <path id="st-return" d="M696 462C696 480 674 477 674 490" />
+    <path id="st-dc" d="M881 495C845 503 795 518 742 512" />
+    <g id="st-rail">
+      <use href="#st-clamp" x="0" />
+      <use href="#st-clamp" x="16" />
+      <use href="#st-clamp" x="32" />
+      <use href="#st-clamp" x="48" />
+      <use href="#st-clamp" x="64" />
+      <use href="#st-clamp" x="80" />
+      <use href="#st-clamp" x="96" />
+      <use href="#st-clamp" x="112" />
+      <use href="#st-clamp" x="128" />
+      <use href="#st-clamp" x="144" />
+      <use href="#st-clamp" x="160" />
+      <use href="#st-clamp" x="176" />
+      <use href="#st-clamp" x="192" />
+      <use href="#st-clamp" x="208" />
+      <use href="#st-clamp" x="224" />
+    </g>
+    <g id="st-headers">
+      <use href="#st-pin" x="0" />
+      <use href="#st-pin" x="12" />
+      <use href="#st-pin" x="24" />
+      <use href="#st-pin" x="36" />
+      <use href="#st-pin" x="48" />
+      <use href="#st-pin" x="60" />
+      <use href="#st-pin" x="72" />
+      <use href="#st-pin" x="84" />
+      <use href="#st-pin" x="96" />
+      <use href="#st-pin" x="108" />
+      <use href="#st-pin" x="120" />
+      <use href="#st-pin" x="132" />
+      <use href="#st-pin" x="144" />
+      <use href="#st-pin" x="156" />
+      <use href="#st-pin" x="168" />
+    </g>
+    <path id="st-oled-board" d="M700 212H789Q795 212 795 219V242L818 253V325Q818 332 811 332H699Q692 332 692 325V220Q692 212 700 212Z" />
+    <path id="st-deck" d="M30 470C30 421 268 405 508 405S986 421 986 470C986 523 803 535 508 535S30 523 30 470Z" />
+  </defs>
+  <style>
+    .station-art text { font-family: Arial, sans-serif; text-anchor: middle; }
+    .station-art .st-silk { fill: #f2f3f5; font-size: 4.8px; letter-spacing: .15px; }
+    .station-art .st-lead { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+    .station-art .st-lead > .st-jacket { stroke: #a6b1ba; stroke-opacity: .9; stroke-width: 4.9; }
+    .station-art .st-lead > .st-core { stroke-width: 3.5; }
+    .station-art .st-lead > .st-glint { stroke: white; stroke-width: .79; opacity: .44; }
+  </style>
+
+  <!-- Ceramic plinth. Transparent outside its silhouette. -->
+  <ellipse cx="508" cy="512" rx="491" ry="47" fill="url(#st-shadow)" opacity=".55" />
+  <ellipse cx="508" cy="508" rx="481" ry="45" fill="url(#st-shadow)" opacity=".58" />
+  <path d="M30 470H986V483C986 536 803 548 508 548S30 536 30 483Z" fill="url(#st-base)" stroke="#b8b7b3" stroke-width=".8" />
+  <use href="#st-deck" fill="url(#st-ceramic)" stroke="#c2c2be" stroke-width="1.1" />
+  <path d="M31 470C31 523 214 535 508 535S985 523 985 470" fill="none" stroke="#fff" stroke-width="2" />
+  <use href="#st-deck" transform="translate(14.2 36.8) scale(.972 .922)" fill="none" stroke="#aa9e8c" stroke-width=".75" opacity=".55" />
+  <g fill="url(#st-shadow)">
+    <ellipse cx="149" cy="466" rx="98" ry="24" />
+    <ellipse cx="286" cy="474" rx="102" ry="19" />
+    <ellipse cx="498" cy="481" rx="137" ry="29" />
+    <ellipse cx="781" cy="468" rx="181" ry="27" />
+    <ellipse cx="914" cy="506" rx="59" ry="13" />
+    <ellipse cx="646" cy="518" rx="78" ry="13" />
+  </g>
+
+  <!-- Reservoir: rear wall, water volume, meniscus, refracting edges and lid -->
+  <g id="part-reservoir" class="st-part">
+    <title>Reservoir air</title>
+    <ellipse cx="137" cy="469" rx="83" ry="10" fill="url(#st-shadow)" opacity=".65" />
+    <path d="M62 306L85 291H205V447Q205 454 197 459L177 471H76Q62 471 62 457Z" fill="url(#st-glass)" stroke="#91a9ba" stroke-width="1.3" />
+    <path d="M86 302V439M195 302V437" stroke="#849eaf" stroke-width="3" opacity=".6" />
+    <path class="st-water-body" d="M67 354L88 341H201V443Q201 450 194 454L179 463Q175 466 164 466H79Q67 466 67 455Z" fill="url(#st-water)" fill-opacity=".95" />
+    <path d="M67 354H180L201 342V443Q201 450 194 454L179 463Q175 466 164 466H79Q67 466 67 455Z" fill="url(#st-refraction)" />
+    <path d="M180 354L201 342V444Q201 450 195 453L179 462Z" fill="#154995" opacity=".4" />
+    <path d="M67 355Q84 343 89 342Q111 344 132 342T200 342Q184 354 179 355C143 361 109 351 67 355Z" fill="url(#st-surface)" stroke="#baf4ff" stroke-width="1.6" />
+    <path d="M68 355C111 351 143 361 179 355L198 344M92 346L121 346M134 351Q143 349 155 350" stroke="#f3ffff" stroke-width="1.2" fill="none" />
+    <path d="M72 455Q107 445 164 456L189 448M75 460Q91 467 170 461" stroke="#7ce6ff" stroke-width="2.6" fill="none" opacity=".76" />
+    <path d="M64 309H181V458Q181 471 167 471H76Q64 471 64 457Z" fill="url(#st-glass)" fill-opacity=".31" stroke="#e0eefa" stroke-width="1.2" />
+    <path d="M72 313V453Q72 462 80 462M174 314V452M200 299V432" stroke="#fff" stroke-linecap="round" stroke-width="3.4" fill="none" opacity=".79" />
+    <path d="M79 318V396M169 320V434M186 309V414" stroke="#f4ffff" stroke-linecap="round" stroke-width="1.4" opacity=".68" />
+    <path d="M83 310L130 310L83 428Z" fill="#fff" opacity=".12" />
+    <path d="M64 452Q64 467 78 467H167Q177 467 180 462L200 450" stroke="#dbf7ff" fill="none" stroke-width="2.2" />
+    <g stroke="#f9ffff" stroke-linecap="round" stroke-width="1.4">
+      <path d="M88 327h14" />
+      <path d="M88 336h6" />
+      <path d="M88 345h6" />
+      <path d="M88 354h14" />
+      <path d="M88 363h6" />
+      <path d="M88 372h6" />
+      <path d="M88 381h14" />
+      <path d="M88 390h6" />
+      <path d="M88 399h6" />
+      <path d="M88 408h14" />
+      <path d="M88 417h6" />
+      <path d="M88 426h6" />
+      <path d="M88 435h14" />
+    </g>
+    <use href="#st-bubble" transform="translate(128 432) scale(1.3)" />
+    <use href="#st-bubble" transform="translate(136 422) scale(0.7)" />
+    <use href="#st-bubble" transform="translate(117 394) scale(0.6)" />
+    <use href="#st-bubble" transform="translate(123 403) scale(1.1)" />
+    <use href="#st-bubble" transform="translate(155 381) scale(1.3)" />
+    <use href="#st-bubble" transform="translate(146 368) scale(0.54)" />
+    <use href="#st-bubble" transform="translate(148 388) scale(0.72)" />
+    <use href="#st-bubble" transform="translate(159 443) scale(0.83)" />
+    <use href="#st-bubble" transform="translate(139 450) scale(0.55)" />
+    <use href="#st-bubble" transform="translate(113 371) scale(0.77)" />
+    <path d="M58 298L81 284Q85 282 92 282H202Q212 282 211 290V297L185 314H64Q58 314 58 308Z" fill="url(#st-steel)" stroke="#798f9f" />
+    <path d="M58 301Q58 298 63 296L84 283H205Q216 284 208 290L185 303H64Z" fill="url(#st-satin)" stroke="#a6b3be" />
+    <path d="M73 298L91 287H198L181 298Z" fill="url(#st-glass)" stroke="#8f9fae" />
+    <path d="M60 303H184L207 290M62 311H181" fill="none" stroke="#fcffff" stroke-width="1.6" />
+    <path d="M65 315H181L203 301" fill="none" stroke="#486681" stroke-width="2.6" opacity=".66" />
+    <!-- Brass intake through the side wall -->
+    <ellipse cx="189" cy="431" rx="10" ry="13" fill="#10345d" stroke="#afb8b6" />
+    <path d="M184 425L189 420H198L202 426V436L197 442H188L184 436Z" fill="url(#st-copper)" stroke="#774413" />
+    <path d="M190 420L197 420L200 426H186Z" fill="#ffe0a1" opacity=".72" />
+    <path d="M185 437H199L197 441H189Z" fill="#713b17" opacity=".6" />
+    <rect x="195" y="424" width="15" height="14" rx="3" fill="url(#st-alloy)" stroke="#676464" />
+    <path d="M201 425V437M205 425V437" stroke="#444851" stroke-width="1.2" />
+  </g>
+
+  <!-- Silicone wall, bore and moving centerlines. Ports cover the end seams. -->
+  <g id="part-tubes" class="st-part" fill="none" stroke-linecap="round">
+    <title>Selang masuk dan jalur tetes</title>
+    <g stroke="#40576c" stroke-width="13.5" opacity=".66">
+      <path id="st-tube-in" d="M207 431C241 431 230 361 271 361C293 361 304 376 304 398" />
+    </g>
+    <use href="#st-tube-in" stroke="url(#st-tube)" stroke-width="12" />
+    <use href="#st-tube-in" stroke="#d3edfb" stroke-width="8.7" opacity=".9" />
+    <use href="#st-tube-in" stroke="#6cafe2" stroke-width="5" opacity=".76" />
+    <use href="#st-tube-in" stroke="#fff" stroke-width="1.45" transform="translate(-2.8 -2.8)" opacity=".94" />
+    <path class="st-flow" d="M207 431C241 431 230 361 271 361C293 361 304 376 304 398" stroke="#3e63dd" stroke-width="3" stroke-dasharray="7 10" />
+    <g stroke="#40576c" stroke-width="13.5" opacity=".66">
+      <path id="st-tube-out" d="M333 398C333 316 347 269 398 269C426 269 441 277 441 299" />
+    </g>
+    <use href="#st-tube-out" stroke="url(#st-tube)" stroke-width="12" />
+    <use href="#st-tube-out" stroke="#d3edfb" stroke-width="8.7" opacity=".9" />
+    <use href="#st-tube-out" stroke="#6cafe2" stroke-width="5" opacity=".76" />
+    <use href="#st-tube-out" stroke="#fff" stroke-width="1.45" transform="translate(-2.8 -2.8)" opacity=".94" />
+    <path class="st-flow" d="M333 398C333 316 347 269 398 269C426 269 441 277 441 299" stroke="#3e63dd" stroke-width="3" stroke-dasharray="7 10" />
+    <rect x="205" y="424" width="6" height="14" rx="1.5" fill="url(#st-alloy)" stroke="#7e8c91" />
+  </g>
+
+  <!-- R385: horizontal motor, rubber isolators, and section through diaphragm -->
+  <g id="part-pump" class="st-part">
+    <title>Pompa diafragma R385 · 12 V DC</title>
+    <ellipse cx="291" cy="473" rx="69" ry="7" fill="url(#st-shadow)" />
+    <path d="M243 453H259L268 471V476H234V472ZM309 460H338L346 473V478H302V471Z" fill="url(#st-shell)" stroke="#535a63" />
+    <path d="M234 472H267M303 473H345" stroke="#9b9fa3" stroke-width="1.4" />
+    <path d="M227 423Q230 416 241 416H251V466H237Q229 465 227 454Z" fill="url(#st-shell)" stroke="#677380" />
+    <ellipse cx="230" cy="441" rx="6" ry="18" fill="url(#st-black)" stroke="#848e99" />
+    <path d="M228 440H221V448H232M228 453H221V461H234" fill="url(#st-gold)" stroke="#7e5233" stroke-width=".8" />
+    <path d="M245 413H302V468H245C231 468 231 413 245 413Z" fill="url(#st-alloy)" stroke="#828d96" />
+    <rect x="243" y="414" width="55" height="53" rx="4" fill="url(#st-brush)" opacity=".85" />
+    <path d="M247 413C234 414 234 466 247 468M287 414C279 417 278 463 287 468" fill="none" stroke="#495865" stroke-width="1.6" />
+    <path d="M249 414C236 415 237 464 249 467M289 414C281 417 280 463 289 468" fill="none" stroke="#f0f3f4" stroke-width="1.1" />
+    <g fill="none" stroke-linecap="round" stroke-width="3.5">
+      <path d="M253 420H262M250 434H259M250 448H259M253 460H262" stroke="#fafefb" />
+      <path d="M253 419H262M250 433H259M250 447H259M253 459H262" stroke="#212831" />
+    </g>
+    <path d="M292 418L303 409Q306 406 314 406H333Q338 406 341 411L351 421V466L342 473H302L290 462Z" fill="url(#st-graphite)" stroke="#737e88" />
+    <path d="M295 417L305 407H332L346 417Z" fill="#57636d" />
+    <use href="#st-barb" x="304" y="403" />
+    <use href="#st-barb" x="333" y="403" />
+    <rect x="300" y="414" width="53" height="58" rx="8" fill="url(#st-black)" stroke="#1c2026" />
+    <rect x="303" y="416" width="50" height="55" rx="7" fill="url(#st-graphite)" stroke="#697480" stroke-width="1.2" />
+    <circle cx="328" cy="443.5" r="19.5" fill="url(#st-steel)" />
+    <circle cx="328" cy="443.5" r="17.6" fill="#0b151d" stroke="#151a20" />
+    <circle cx="328" cy="443.5" r="14.8" fill="#123e68" stroke="#75a8d3" stroke-width="1.2" />
+    <path d="M315 446Q321 456 329 454T341 446V439Q334 444 328 444T315 439Z" fill="url(#st-water)" opacity=".9" />
+    <path d="M314 440C320 444 321 437 328 437S336 445 342 440" fill="none" stroke="#b3c9d3" stroke-width="2.3" />
+    <circle cx="328" cy="441" r="5.2" fill="url(#st-copper)" stroke="#734915" />
+    <circle cx="328" cy="441" r="2.8" fill="url(#st-black)" />
+    <path d="M314 441A14 14 0 0 1 339 435L316 448Z" fill="url(#st-glaze)" />
+    <use href="#st-bolt" x="310" y="423" />
+    <use href="#st-bolt" x="346" y="423" />
+    <use href="#st-bolt" x="310" y="464" />
+    <use href="#st-bolt" x="346" y="464" />
+  </g>
+
+  <!-- Open front section. The uncut left wall keeps the lip and conical profile. -->
+  <g id="part-pot" class="st-part">
+    <title>Pot terakota · penampang zona akar dan drainase</title>
+    <ellipse cx="491" cy="479" rx="85" ry="12" fill="url(#st-shadow)" />
+    <path d="M389 343H590L563 471Q561 482 544 484Q488 492 431 483Q419 481 417 471Z" fill="url(#st-clay)" stroke="#913f26" />
+    <path d="M389 343H590L563 471Q561 482 544 484Q488 492 431 483Q419 481 417 471Z" fill="url(#st-clay-dust)" />
+    <path d="M402 374L421 465Q425 477 441 476L429 376Z" fill="url(#st-glaze)" opacity=".18" />
+    <path d="M397 368Q454 396 582 369L589 345H391Z" fill="#652812" opacity=".48" />
+    <path d="M418 469Q420 479 435 480Q499 490 552 479" fill="none" stroke="#ef9a6b" stroke-width="1.4" opacity=".74" />
+    <path d="M382 337V357A108 22 0 0 0 598 357V337Z" fill="url(#st-clay)" stroke="#9b4425" />
+    <path d="M382 337V357A108 22 0 0 0 598 357V337Z" fill="url(#st-clay-dust)" />
+    <ellipse cx="490" cy="337" rx="108" ry="22" fill="url(#st-edge)" stroke="#f0a074" stroke-width="1.3" />
+    <ellipse cx="490" cy="337" rx="99" ry="17" fill="#844128" stroke="#9c4326" stroke-width="1.6" />
+    <ellipse cx="490" cy="341" rx="97" ry="14.4" fill="url(#st-loam)" />
+    <ellipse cx="490" cy="341" rx="97" ry="14.4" fill="url(#st-grain)" />
+    <path d="M384 338C387 349 427 355 441 356M575 352Q596 346 596 338" fill="none" stroke="#ffd0a0" stroke-width="1.6" opacity=".7" />
+    <path d="M432 356L450 473Q507 482 555 470L581 350L574 344Q509 360 441 350Z" fill="url(#st-edge)" stroke="#973f21" stroke-width=".9" />
+    <path d="M433 356L450 473Q504 481 555 470M434 357L441 352" fill="none" stroke="#ffbd89" stroke-width="1.8" />
+    <g clip-path="url(#st-section)">
+      <rect x="438" y="343" width="140" height="130" fill="url(#st-earth)" />
+      <path d="M443 383Q471 372 496 387T567 380V411Q519 421 493 408T443 414Z" fill="#85543a" opacity=".6" />
+      <path d="M443 404Q472 397 498 407T568 401L560 451H450Z" fill="#211c1a" opacity=".5" />
+      <path d="M445 435Q471 430 499 440T565 436V468H447Z" fill="#5f4330" />
+      <rect x="440" y="346" width="136" height="126" fill="url(#st-grain)" opacity=".82" />
+      <path d="M439 350L455 470H463L447 353ZM570 346L542 469L554 465L576 346Z" fill="#170f0c" opacity=".38" />
+      <g fill="none" stroke="url(#st-root)" stroke-linecap="round">
+        <path d="M484 349Q491 361 486 377T490 407T484 438" stroke-width="2.8" />
+        <path d="M487 362C479 376 467 366 462 382S467 399 457 409M486 371C501 380 505 370 513 389S509 412 519 423M489 401C481 410 469 401 470 423T464 449M489 408C506 412 489 437 507 449" stroke-width="1.65" />
+        <path d="M480 370L465 363L452 371M462 382L452 390M463 395L478 385L479 377M475 409L464 404M471 423L481 418M485 436L492 448L490 456M496 375L504 366L515 369M510 384L519 378L522 370M514 398L504 395L498 386M515 406L526 414M496 424L505 418L512 433L522 435M465 438L457 429" stroke-width=".9" />
+        <path d="M478 370Q475 373 470 378T466 390M501 382Q499 374 491 372M513 392L521 390L527 382M474 392Q477 398 473 401M476 409L482 403L481 397M491 431C497 436 494 443 505 446M485 418Q478 432 478 447M477 441L470 447M503 444L497 452M515 422L524 428" stroke-width=".75" opacity=".84" />
+      </g>
+      <g>
+        <use href="#st-pebble" transform="translate(460 461) rotate(13) scale(1.2)" />
+        <use href="#st-pebble" transform="translate(475 465) rotate(-17) scale(0.92)" />
+        <use href="#st-pebble" transform="translate(491 465) rotate(3) scale(1.13)" />
+        <use href="#st-pebble" transform="translate(509 466) rotate(-8) scale(1.2)" />
+        <use href="#st-pebble" transform="translate(524 464) rotate(23) scale(0.92)" />
+        <use href="#st-pebble" transform="translate(539 463) rotate(13) scale(1.13)" />
+        <use href="#st-pebble" transform="translate(553 459) rotate(-17) scale(1.2)" />
+        <use href="#st-pebble" transform="translate(452 451) rotate(3) scale(0.92)" />
+        <use href="#st-pebble" transform="translate(469 454) rotate(-8) scale(1.13)" />
+        <use href="#st-pebble" transform="translate(485 456) rotate(23) scale(1.2)" />
+        <use href="#st-pebble" transform="translate(501 456) rotate(13) scale(0.92)" />
+        <use href="#st-pebble" transform="translate(516 455) rotate(-17) scale(1.13)" />
+        <use href="#st-pebble" transform="translate(531 452) rotate(3) scale(1.2)" />
+        <use href="#st-pebble" transform="translate(548 451) rotate(-8) scale(0.92)" />
+      </g>
+    </g>
+
+    <path d="M479 340Q478 345 483 354L488 355Q484 347 487 340Z" fill="#a88b4e" />
+    <ellipse cx="487" cy="342" rx="39" ry="6" fill="url(#st-shadow)" />
+    <g id="st-plant">
+      <g fill="none" stroke-linecap="round">
+        <path d="M484 343C484 300 468 249 483 193M484 322Q481 273 523 220M476 270Q469 224 438 203" stroke="#174e31" stroke-width="6.4" />
+        <path d="M482 342C482 300 466 248 481 193M482 321Q479 273 521 220M475 270Q468 224 437 203" stroke="#66a23d" stroke-width="3.5" />
+        <path d="M482 332Q477 288 475 269M477 244L480 207M487 287Q492 266 509 243" stroke="#b4d469" stroke-width="1.25" />
+        <path d="M480 307Q478 287 472 284M485 313Q497 297 512 294M474 247Q462 221 445 220" stroke="#387f39" stroke-width="3.6" />
+      </g>
+      <use href="#st-blade" transform="translate(480 230) rotate(-6) scale(1.17 1.08)" fill="url(#st-leaf)" />
+      <use href="#st-blade" transform="translate(453 217) rotate(-30) scale(1.1 .78)" fill="url(#st-fern)" />
+      <use href="#st-blade" transform="translate(500 247) rotate(26) scale(1.14 1.2)" fill="url(#st-jade)" />
+      <use href="#st-leaflet" transform="translate(510 219) rotate(-13) scale(.74 .68)" fill="url(#st-fern)" />
+      <use href="#st-basil" transform="translate(450 213) rotate(-8) scale(-.81 .94)" />
+      <use href="#st-leaflet" transform="translate(478 234) rotate(30) scale(-1.04 1.14)" fill="url(#st-leaf)" />
+      <use href="#st-leaflet" transform="translate(476 237) rotate(-12) scale(.84 .92)" fill="url(#st-fern)" />
+      <use href="#st-basil" transform="translate(477 237) rotate(-41) scale(.75 .93)" />
+      <use href="#st-leaflet" transform="translate(475 261) rotate(-7) scale(-.83 .94)" fill="url(#st-fern)" />
+      <use href="#st-leaflet" transform="translate(483 276) rotate(9) scale(.73 .87)" fill="url(#st-jade)" />
+      <use href="#st-basil" transform="translate(477 282) rotate(-64) scale(-.39 .35)" />
+      <use href="#st-leaflet" transform="translate(485 311) rotate(-4) scale(.61 .56)" fill="url(#st-fern)" />
+      <use href="#st-blade" transform="translate(479 268) rotate(-20) scale(.94 .74)" fill="url(#st-leaf)" />
+    </g>
+    <!-- Emitter and drops, in front of the foliage -->
+    <use href="#st-barb" transform="translate(441 296) rotate(180)" />
+    <path d="M433 300H449V308L444 314H438L433 308Z" fill="url(#st-black)" stroke="#64717a" />
+    <rect x="432.5" y="302" width="17" height="4" rx="1.5" fill="url(#st-steel)" />
+    <ellipse cx="441" cy="314" rx="3.3" ry="1.2" fill="#101a24" stroke="#b9cdda" />
+    <ellipse cx="441" cy="341" rx="13" ry="3" fill="#231e1d" />
+    <g class="st-drops" fill="url(#st-lens)" stroke="#8fcdfb" stroke-width=".75">
+      <path d="M441 315C440 318 437 320 437 323A4 4 0 0 0 445 323C445 320 442 318 441 315Z" />
+      <ellipse cx="441" cy="334" rx="2.1" ry="3" />
+      <ellipse cx="441" cy="341" rx="6.1" ry="1.25" fill="none" />
+      <path d="M439 321L439 323" stroke="#fff" stroke-width="1.4" stroke-linecap="round" />
+    </g>
+  </g>
+
+  <!-- HW-390. The copper electrode pattern is shown through the solder mask. -->
+  <g id="part-sensor" class="st-part">
+    <title>HW-390 v2.0 · GND · VCC 3V3 · AOUT ke GPIO 34 / ADC1_CH6</title>
+    <ellipse cx="546" cy="342" rx="27" ry="5" fill="url(#st-shadow)" />
+    <path d="M529 244H563V339L548 424L533 444L523 421L529 339Z" fill="#101419" stroke="#8e8271" stroke-width="1.4" />
+    <path d="M532 333H559L545 420L534 438L526 420Z" fill="url(#st-copper)" stroke="#d69d52" stroke-width=".7" />
+    <path d="M536 333L530 420L534 428L541 417L554 333" fill="#27241f" stroke="#6d401b" />
+    <path d="M540 336L534 416L537 410L548 336Z" fill="url(#st-copper)" />
+    <path d="M533 347L556 350L553 375L531 371ZM527 404L547 396L545 408L527 416Z" fill="#ffdeb1" opacity=".13" />
+    <rect x="527" y="239" width="38" height="100" rx="3.4" fill="url(#st-pcb)" stroke="#8e9aa1" stroke-width="1.25" />
+    <path d="M530 242V333M562 245V334" stroke="#101014" stroke-width="1.6" />
+    <path d="M534 248V258L542 266M557 248V260L552 264M558 280V294H534V280M536 316V325M553 317V325" stroke="#96835c" stroke-width=".7" fill="none" opacity=".75" />
+    <g fill="url(#st-alloy)" stroke="#b8c0c3" stroke-width=".4">
+      <path d="M533 264h26v1.9h-26Z" />
+      <path d="M533 268h26v1.9h-26Z" />
+      <path d="M533 272h26v1.9h-26Z" />
+      <path d="M533 276h26v1.9h-26Z" />
+    </g>
+    <rect x="537.5" y="261.5" width="17" height="18" rx="1.3" fill="#111318" stroke="#505961" stroke-width=".8" />
+    <path d="M538 278V262H554" stroke="#62676a" fill="none" stroke-width=".6" />
+    <circle cx="540.5" cy="265" r=".95" fill="#a9a49c" />
+    <text x="546" y="273" font-size="4.4" fill="#b9bdbe">555</text>
+    <use href="#st-smd" x="534" y="284" />
+    <use href="#st-smd" x="543" y="284" />
+    <rect x="552" y="284" width="6" height="3" rx=".6" fill="url(#st-gold)" />
+    <path d="M534 291H540M545 291H557" stroke="#afa083" stroke-width=".8" />
+    <g fill="#f7f4ec" font-weight="600">
+      <text x="546" y="305" font-size="7.1">HW-390</text>
+      <text x="546" y="315" font-size="6.2">v2.0</text>
+    </g>
+    <path d="M530 322H562" stroke="#ffe3a5" stroke-width="1.7" />
+    <path d="M531 328H561" stroke="#fff" stroke-dasharray="2 2" />
+    <path d="M528 337L533 335L537 340L542 338L547 340L551 337L557 340L564 336L569 341L567 345L527 344Z" fill="url(#st-loam)" />
+    <path d="M527 341L535 338L541 342L551 340L559 342L568 340" stroke="#aa774f" stroke-width="1.8" stroke-dasharray="3 4" fill="none" />
+    <g transform="translate(-4 0)">
+        <rect x="531" y="232" width="31" height="21" rx="2" fill="#a29b89" stroke="#696653" stroke-width=".7" />
+        <rect x="531" y="230" width="31" height="18.5" rx="2" fill="#f3eedf" stroke="#c7c1ae" />
+        <path d="M532 232H561V234H532ZM534 245H559V248H534Z" fill="#fffffe" />
+        <rect x="535" y="234" width="6" height="9" rx="1" fill="#5b5244" stroke="#d5cebc" />
+        <path d="M538 240v2M538 252v4" stroke="#dda85b" stroke-width="3" />
+        <rect x="544" y="234" width="6" height="9" rx="1" fill="#5b5244" stroke="#d5cebc" />
+        <path d="M547 240v2M547 252v4" stroke="#dda85b" stroke-width="3" />
+        <rect x="553" y="234" width="6" height="9" rx="1" fill="#5b5244" stroke="#d5cebc" />
+        <path d="M556 240v2M556 252v4" stroke="#dda85b" stroke-width="3" />
+    </g>
+  </g>
+
+  <!-- The breakout is seen from above. Only connected nets are labeled.
+       Rail positions are diagrammatic, with 15 independent cages on each side. -->
+  <g id="part-esp32" class="st-part">
+    <title>ESP32-WROOM-32 · terminal 30 pin · GPIO 34, 21, 22 dan 26</title>
+    <path d="M633 460L650 378H905V393L895 466Q894 475 885 475H642Q632 474 633 460Z" fill="url(#st-black)" stroke="#4f5860" />
+    <path d="M648 378Q649 373 655 373H899Q907 373 905 382L893 460Q892 467 884 467H639Q630 467 632 458Z" fill="url(#st-graphite)" stroke="#848f9c" stroke-width="1.5" />
+    <path d="M638 469H879L886 468" stroke="#586570" fill="none" />
+    <path d="M649 402H889L880 446H641Z" fill="#10181f" stroke="#4f5e64" />
+    <use href="#st-bolt" x="648" y="396" />
+    <use href="#st-bolt" x="896" y="396" />
+    <use href="#st-bolt" x="639" y="446" />
+    <use href="#st-bolt" x="884" y="446" />
+    <g id="st-terminals-top" transform="translate(660 386)">
+      <use href="#st-rail" transform="scale(1 -1)" />
+    </g>
+    <g id="st-terminals-bottom" transform="translate(648 454)">
+      <use href="#st-rail" />
+    </g>
+    <g class="st-silk">
+      <text x="660" y="398">34</text>
+      <text x="676" y="398">3V3</text>
+      <text x="692" y="398">GND</text>
+      <text x="820" y="398">21</text>
+      <text x="836" y="398">22</text>
+      <text x="852" y="398">3V3</text>
+      <text x="868" y="398">GND</text>
+      <text x="680" y="447">26</text>
+      <text x="696" y="447">GND</text>
+    </g>
+    <!-- Seated DevKit and gold-plated through-hole rows -->
+    <rect x="666" y="400" width="205" height="43" rx="3.5" fill="#0b0f12" stroke="#53605d" />
+    <rect x="666" y="398.8" width="205" height="42" rx="3.5" fill="url(#st-pcb)" stroke="#7b867f" stroke-width=".8" />
+    <use href="#st-headers" x="676" y="402.5" />
+    <use href="#st-headers" x="676" y="437.5" />
+    <g fill="none" stroke="#788678" stroke-width=".58" opacity=".7">
+      <path d="M679 417H691L698 410H729L735 416H745M680 420H692L697 415H712M679 423H697L704 430H731L736 425H750" />
+      <path d="M718 403V413M725 403V409L722 412V421M728 437V430L736 422" />
+    </g>
+    <!-- Micro USB, EN / BOOT switches and CP2102 bridge -->
+    <path d="M655 412L660 410H677V429H660L655 426Z" fill="url(#st-alloy)" stroke="#949eaa" stroke-width=".55" />
+    <rect x="654" y="412" width="6.4" height="15.5" rx="2" fill="#161b21" stroke="#d6dadd" stroke-width="1.4" />
+    <path d="M657 416V424" stroke="#bb9f60" stroke-width="1.4" />
+    <path d="M667 413H672M667 426H672" stroke="#37414b" stroke-width="1.5" />
+    <use href="#st-key" x="687" y="410.5" />
+    <use href="#st-key" x="687" y="431" />
+    <g class="st-silk">
+      <text x="698" y="411">EN</text>
+      <text x="701" y="434">BOOT</text>
+    </g>
+    <rect x="705" y="411" width="18" height="18" rx="1.2" fill="#101315" stroke="#bbc1be" stroke-width="1.9" stroke-dasharray="1 1.55" />
+    <circle cx="708" cy="414" r=".8" fill="#c9c8ba" />
+    <text x="714" y="421.5" fill="#d3d6d4" font-size="4.1">CP2102</text>
+    <use href="#st-smd" x="727" y="416" />
+    <use href="#st-smd" x="727" y="421" />
+    <use href="#st-smd" x="734" y="407" />
+    <use href="#st-smd" x="734" y="430" />
+    <use href="#st-smd" x="744" y="416" />
+    <use href="#st-smd" x="744" y="421" />
+    <rect x="735" y="414" width="7" height="12" rx="1" fill="url(#st-satin)" />
+    <circle id="st-esp-led" cx="729" cy="410" r="3.2" fill="url(#st-led)" stroke="#76b4e3" stroke-width=".7" />
+    <rect x="727" y="428" width="5.5" height="3.6" rx=".8" fill="#9d3c38" stroke="#db9a79" stroke-width=".5" />
+    <!-- RF can and exposed meander at antenna end -->
+    <rect x="752" y="405" width="110" height="30" rx="2" fill="#11161b" stroke="#826737" stroke-width=".8" />
+    <rect x="752" y="405" width="72" height="30.5" rx="2" fill="url(#st-steel)" stroke="#626967" />
+    <rect x="753" y="404.5" width="69" height="28" rx="2.6" fill="url(#st-satin)" stroke="#edece6" stroke-width=".9" />
+    <rect x="755" y="405" width="65" height="26" fill="url(#st-brush)" opacity=".52" />
+    <text x="787.5" y="417" font-size="6.4" font-weight="600" fill="#36424d">ESP32-WROOM-32</text>
+    <text x="787.5" y="425" font-size="5.1" fill="#48535f">ESP32-D0WD-V3</text>
+    <path d="M824 410H830V430H835V410H840V430H845V410H850V430H855V407" stroke="url(#st-copper)" stroke-width="2.3" fill="none" />
+    <path d="M864 406V432" stroke="#d7b767" stroke-dasharray="1.35 2.4" stroke-width="1.5" />
+  </g>
+
+  <!-- IRF520. Logic VCC is present on the header and intentionally unwired. -->
+  <g id="part-mosfet" class="st-part">
+    <title>IRF520 · SIG dari GPIO 26 · GND bersama · VIN dari adaptor · V ke pompa</title>
+    <rect x="597" y="480" width="100" height="41" rx="4" fill="#602124" stroke="#51181f" stroke-width=".8" />
+    <rect x="597" y="477" width="100" height="41" rx="4" fill="url(#st-red)" stroke="#f17f6b" />
+    <path d="M608 490H624L636 502H647L658 511H682M610 509H627L631 505H645M649 486L655 498H668L680 487" fill="none" stroke="#f88b60" stroke-width="1.5" opacity=".68" />
+    <g transform="translate(606 492) rotate(90)">
+      <use href="#st-clamp" />
+      <use href="#st-clamp" x="16" />
+    </g>
+    <g transform="translate(688 508) rotate(-90)">
+      <use href="#st-clamp" />
+      <use href="#st-clamp" x="16" />
+    </g>
+    <g class="st-silk">
+      <text x="616" y="482.5">V+</text>
+      <text x="618" y="511">V−</text>
+      <text x="686" y="482.5">VIN+</text>
+      <text x="671" y="511">VIN−</text>
+    </g>
+    <g fill="none" stroke-linecap="round">
+      <path d="M629 484V499M636 484V499M643 484V499" stroke="#59341f" stroke-width="4.5" />
+      <path d="M629 484V502M636 484V502M643 484V502" stroke="url(#st-satin)" stroke-width="3.1" />
+    </g>
+    <circle cx="629" cy="502" r="2.25" fill="url(#st-satin)" />
+    <circle cx="636" cy="502" r="2.25" fill="url(#st-satin)" />
+    <circle cx="643" cy="502" r="2.25" fill="url(#st-satin)" />
+    <path d="M625 475V459L628 456H644L647 459V475Z" fill="url(#st-satin)" stroke="#79828c" />
+    <circle cx="636" cy="464" r="4.4" fill="#313439" stroke="#f2eade" stroke-width="1.4" />
+    <rect x="623" y="470" width="26" height="22" rx="2" fill="url(#st-graphite)" stroke="#181c20" />
+    <path d="M624 491V471H647" stroke="#646f7a" stroke-width="1.15" fill="none" />
+    <text x="636" y="483" font-size="5.9" fill="#e5e6e7">IRF520</text>
+    <rect x="654" y="485" width="24" height="10" rx="1" fill="#271f22" stroke="#63332e" />
+    <use href="#st-pin" x="658" y="490" />
+    <use href="#st-pin" x="666" y="490" />
+    <use href="#st-pin" x="674" y="490" />
+    <g fill="#fff2e6" font-size="3.35">
+      <text x="658" y="500">SIG</text>
+      <text x="666" y="500">VCC</text>
+      <text x="674" y="500">GND</text>
+    </g>
+    <use href="#st-smd" x="625" y="510" />
+    <use href="#st-smd" x="634" y="510" />
+    <circle id="st-mosfet-led" cx="656" cy="508" r="3.3" fill="#8b1f24" stroke="#ffb398" stroke-width="1" />
+  </g>
+
+  <!-- Harness above the terminal cages, behind the OLED and supply. -->
+  <g id="part-wires" class="st-part">
+    <title>Kabel sensor, bus I2C, kendali MOSFET dan catu daya 12 V</title>
+    <!-- HW-390: GND, 3V3 and analog out. OLED: GND, 3V3, SCL and SDA. -->
+    <g class="st-lead">
+      <g class="st-jacket">
+        <use href="#st-soil-ground" />
+        <use href="#st-soil-vcc" />
+        <use href="#st-soil-aout" />
+        <use href="#st-oled-ground" />
+        <use href="#st-oled-vcc" />
+        <use href="#st-oled-scl" />
+        <use href="#st-oled-sda" />
+      </g>
+      <g class="st-core">
+        <use href="#st-soil-ground" stroke="#22272d" />
+        <use href="#st-soil-vcc" stroke="#c53036" />
+        <use href="#st-soil-aout" stroke="#efae17" />
+        <use href="#st-oled-ground" stroke="#22272d" />
+        <use href="#st-oled-vcc" stroke="#c53036" />
+        <use href="#st-oled-scl" stroke="#0f925e" />
+        <use href="#st-oled-sda" stroke="#3e63dd" />
+      </g>
+      <g class="st-glint" transform="translate(-.65 -.8)">
+        <use href="#st-soil-ground" />
+        <use href="#st-soil-vcc" />
+        <use href="#st-soil-aout" />
+        <use href="#st-oled-ground" />
+        <use href="#st-oled-vcc" />
+        <use href="#st-oled-scl" />
+        <use href="#st-oled-sda" />
+      </g>
+    </g>
+    <!-- Output pair to the motor, input pair to the jacketed DC lead. -->
+    <g fill="none" stroke="#5a4835" stroke-width="6" opacity=".16" transform="translate(1 3)">
+      <use href="#st-motor-plus" />
+      <use href="#st-motor-minus" />
+      <use href="#st-dc" />
+    </g>
+    <g class="st-lead">
+      <g class="st-jacket">
+        <use href="#st-motor-plus" />
+        <use href="#st-motor-minus" />
+        <use href="#st-vin-plus" />
+        <use href="#st-vin-minus" />
+      </g>
+      <g class="st-core">
+        <use href="#st-motor-plus" stroke="#c53036" />
+        <use href="#st-motor-minus" stroke="#22272d" />
+        <use href="#st-vin-plus" stroke="#c53036" />
+        <use href="#st-vin-minus" stroke="#22272d" />
+      </g>
+      <g class="st-glint" transform="translate(-.65 -.8)">
+        <use href="#st-motor-plus" />
+        <use href="#st-motor-minus" />
+        <use href="#st-vin-plus" />
+        <use href="#st-vin-minus" />
+      </g>
+    </g>
+    <g fill="none" stroke-linecap="round">
+      <use href="#st-dc" stroke="#14171a" stroke-width="7" />
+      <use href="#st-dc" stroke="#414852" stroke-width="3" transform="translate(0 -1)" />
+      <use href="#st-dc" stroke="#8e9296" stroke-width=".7" transform="translate(0 -2)" />
+    </g>
+    <rect x="737" y="507" width="14" height="10" rx="3" fill="url(#st-shell)" stroke="#333b43" stroke-width=".7" />
+    <!-- Signal and common ground -->
+    <g class="st-lead">
+      <g class="st-jacket">
+        <use href="#st-sig" />
+        <use href="#st-return" />
+      </g>
+      <g class="st-core">
+        <use href="#st-sig" stroke="#e8890c" />
+        <use href="#st-return" stroke="#22272d" />
+      </g>
+      <g class="st-glint" transform="translate(-.65 -.8)">
+        <use href="#st-sig" />
+        <use href="#st-return" />
+      </g>
+    </g>
+  </g>
+
+  <!-- SH1106G. Stand legs disappear behind the upper edge of the breakout. -->
+  <g id="part-oled" class="st-part">
+    <title>OLED 1,3 inci SH1106G · 128 × 64 · SCL 22 · SDA 21 · alamat 0x3C</title>
+    <path d="M709 322H801L810 373H700Z" fill="url(#st-glass)" fill-opacity=".45" stroke="#a5b6c7" stroke-width="1.2" />
+    <path d="M713 324L705 370H805L797 324" fill="none" stroke="url(#st-satin)" stroke-width="7" />
+    <path d="M718 336L714 364H727L756 336Z" fill="#fff" opacity=".36" />
+    <path d="M697 367H812L815 373H694Z" fill="url(#st-alloy)" stroke="#90989b" stroke-width=".7" />
+    <use href="#st-oled-board" transform="translate(1 4)" fill="#091f43" stroke="#617ea8" />
+    <use href="#st-oled-board" fill="url(#st-blue)" stroke="#729bd7" stroke-width="1.7" />
+    <path d="M694 268V219Q694 214 700 214H789M695 269V324" stroke="#a6c5fa" stroke-width=".8" fill="none" />
+    <g fill="none" stroke="#79abe9" stroke-width=".65" opacity=".46">
+      <path d="M723 221V235L713 245M737 221V239L730 246M751 221V235L762 246M765 221V232L779 247M720 310V324H755L769 314M788 310V324H780" />
+    </g>
+    <g transform="translate(723 220)">
+      <rect x="-5" y="-5" width="10" height="10" rx="2" fill="url(#st-gold)" stroke="#724215" stroke-width=".65" />
+      <rect x="-2.6" y="-4" width="5.2" height="6.2" rx=".6" fill="#432b19" />
+      <path d="M-1.6 -7H1.6V.5H-1.6Z" fill="url(#st-gold)" />
+      <text y="13" font-size="5.6" fill="#e3efff">GND</text>
+    </g>
+    <g transform="translate(737 220)">
+      <rect x="-5" y="-5" width="10" height="10" rx="2" fill="url(#st-gold)" stroke="#724215" stroke-width=".65" />
+      <rect x="-2.6" y="-4" width="5.2" height="6.2" rx=".6" fill="#432b19" />
+      <path d="M-1.6 -7H1.6V.5H-1.6Z" fill="url(#st-gold)" />
+      <text y="13" font-size="5.6" fill="#e3efff">VCC</text>
+    </g>
+    <g transform="translate(751 220)">
+      <rect x="-5" y="-5" width="10" height="10" rx="2" fill="url(#st-gold)" stroke="#724215" stroke-width=".65" />
+      <rect x="-2.6" y="-4" width="5.2" height="6.2" rx=".6" fill="#432b19" />
+      <path d="M-1.6 -7H1.6V.5H-1.6Z" fill="url(#st-gold)" />
+      <text y="13" font-size="5.6" fill="#e3efff">SCL</text>
+    </g>
+    <g transform="translate(765 220)">
+      <rect x="-5" y="-5" width="10" height="10" rx="2" fill="url(#st-gold)" stroke="#724215" stroke-width=".65" />
+      <rect x="-2.6" y="-4" width="5.2" height="6.2" rx=".6" fill="#432b19" />
+      <path d="M-1.6 -7H1.6V.5H-1.6Z" fill="url(#st-gold)" />
+      <text y="13" font-size="5.6" fill="#e3efff">SDA</text>
+    </g>
+    <circle cx="702" cy="222" r="4.2" fill="#182845" stroke="url(#st-satin)" stroke-width="2" />
+    <circle cx="785" cy="222" r="4.2" fill="#182845" stroke="url(#st-satin)" stroke-width="2" />
+    <circle cx="702" cy="323" r="4.2" fill="#182845" stroke="url(#st-satin)" stroke-width="2" />
+    <circle cx="808" cy="323" r="4.2" fill="#182845" stroke="url(#st-satin)" stroke-width="2" />
+    <rect id="st-oled-bezel" x="699" y="244" width="112" height="70" rx="5" fill="url(#st-graphite)" stroke="#0d1b2a" stroke-width="1.2" />
+    <rect x="701" y="246" width="108" height="65" rx="3.8" fill="#090e16" stroke="#4b5664" stroke-width=".9" />
+    <path d="M703 247H755L749 251H703ZM751 304H794L788 309H744Z" fill="url(#st-glaze)" opacity=".29" />
+    <rect id="st-oled-glass" x="705" y="252" width="100" height="50" fill="#000" />
+    <path d="M738 314H772V320H738Z" fill="url(#st-copper)" />
+    <path d="M741 317H770" stroke="#65351b" stroke-width="4" stroke-dasharray="1 1.6" />
+    <text x="755" y="327.5" class="st-silk">SH1106G</text>
+  </g>
+
+  <!-- Isolated low-voltage supply and molded strain relief -->
+  <g id="part-adapter" class="st-part" transform="translate(139 82) scale(.84 .83)">
+    <title>Adaptor 12 V DC ke VIN+ dan VIN−</title>
+    <ellipse cx="919" cy="510" rx="55" ry="7" fill="url(#st-shadow)" />
+    <path d="M866 494L882 489H889V503L869 504Z" fill="url(#st-shell)" stroke="#13171c" />
+    <path d="M870 493L872 503M874 492L876 503M878 491L880 503" stroke="#101419" stroke-width="1.8" />
+    <path d="M882 486L894 467Q896 464 902 464H953Q958 464 960 470L966 487V504Q966 511 958 512H891Q882 512 882 504Z" fill="url(#st-graphite)" stroke="#686e77" />
+    <path d="M884 483L895 467Q896 465 900 465H954L960 470L964 484Z" fill="url(#st-graphite)" stroke="#707783" stroke-width=".9" />
+    <rect x="882" y="480" width="84" height="31" rx="7" fill="url(#st-shell)" stroke="#393e4b" />
+    <path d="M884 485Q886 481 890 481H958Q962 481 964 485" stroke="#767f8b" stroke-width="1.15" fill="none" />
+    <rect x="900" y="487" width="46" height="16" rx="3" fill="#14191f" stroke="#48505b" />
+    <text x="923" y="498" font-size="8.5" font-weight="600" fill="#d0d3d7" letter-spacing=".9">12V DC</text>
+    <path d="M948 468L952 477M945 468L949 477M942 468L946 477M939 468L943 477" stroke="#1c2229" stroke-width="1.2" />
+  </g>
+</svg>

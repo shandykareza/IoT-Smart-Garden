@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS telemetry_readings (
   mode VARCHAR(16) NOT NULL DEFAULT 'AUTO',
   safety_locked SMALLINT NOT NULL DEFAULT 0,
   override_active SMALLINT NOT NULL DEFAULT 0,
+  pump_run_sec INT,
+  uptime_sec INT,
   recorded_at TIMESTAMPTZ DEFAULT NOW()
 );
 

@@ -7,7 +7,7 @@ const API_BASE =
   window.location.protocol === "file:" ||
   (["localhost", "127.0.0.1"].includes(window.location.hostname) &&
     ["", "80", "5500"].includes(window.location.port))
-    ? "http://localhost:3001/api"
+    ? `http://${window.location.hostname || "localhost"}:3001/api`
     : "/api";
 
 const NO_DATA = "–";
@@ -79,8 +79,12 @@ const state = {
   dbTable: "irrigation_events",
   streamLive: false,
   eventSource: null,
-  reqSeq: { events: 0, db: 0 },
+  range: 60,
+  recent: [],
+  users: null,
+  reqSeq: { events: 0, db: 0, readings: 0, recent: 0, status: 0, users: 0 },
   pollTimer: null,
+  statusBusy: false,
 };
 
 const els = {};
@@ -98,11 +102,6 @@ function announce(msg) {
   window.requestAnimationFrame(() => {
     els["live-announcer"].textContent = msg;
   });
-}
-
-function setFeedback(el, msg, tone = "") {
-  el.textContent = msg;
-  el.dataset.tone = tone;
 }
 
 function fmtTime(val) {
@@ -247,7 +246,12 @@ class ApiError extends Error {
 }
 
 async function api(path, { method = "GET", body, admin = false } = {}) {
-  const init = { method, credentials: "same-origin" };
+  const init = {
+    method,
+    credentials: "include",
+    cache: "no-store",
+    signal: AbortSignal.timeout(20000),
+  };
   if (body !== undefined) {
     init.headers = { "Content-Type": "application/json" };
     init.body = JSON.stringify(body);
@@ -271,6 +275,7 @@ async function api(path, { method = "GET", body, admin = false } = {}) {
       res.status,
     );
   }
+  if (data === null) throw new ApiError("Respons API tidak valid.", res.status);
   return data;
 }
 
@@ -370,13 +375,14 @@ function showView(view) {
   document.querySelectorAll("section.view").forEach((s) => {
     s.hidden = s.dataset.view !== view;
   });
-  els["mobile-view-title"].textContent = VIEWS[view].title;
+  els["crumb-current"].textContent = VIEWS[view].title;
   document.title = `${VIEWS[view].title} | Smart Irrigation ESP32`;
 
   if (view === "overview") {
     drawChart();
-    drawOled();
+    renderOverview();
     fetchReadings();
+    fetchRecent();
   } else if (view === "history") {
     fetchHistory();
   } else if (view === "telegram") {
@@ -395,115 +401,194 @@ function updateAuthUI() {
   els["admin-card"].dataset.auth = String(authed);
   els["admin-title"].textContent = authed ? "Superadmin" : "Pengunjung";
   els["admin-sub"].textContent = authed ? "Kendali penuh" : "Mode pantau";
-  els["admin-icon-use"].setAttribute("href", authed ? "#i-shield" : "#i-user");
+  els["admin-avatar"]
+    .querySelector("use")
+    .setAttribute("href", authed ? "#i-shield" : "#i-user");
   const label = authed ? "Superadmin · Keluar" : "Masuk Superadmin";
   els["auth-btn-label"].textContent = label;
   els["btn-auth-action"].title = label;
   els["btn-auth-action"].setAttribute("aria-label", label);
+  els["top-auth-label"].textContent = authed ? "Keluar" : "Masuk";
+  els["btn-top-auth"].dataset.auth = String(authed);
+  els["btn-top-auth"].setAttribute("aria-label", label);
+  els["top-avatar"]
+    .querySelector("use")
+    .setAttribute("href", authed ? "#i-shield" : "#i-user");
+  if (!authed) {
+    els["tg-add-error"].hidden = true;
+    els["tg-add-chat-id"].removeAttribute("aria-invalid");
+    ++state.reqSeq.users;
+    state.users = null;
+    els["tg-users-list"].replaceChildren();
+    els["tg-add-form"].reset();
+    els["tg-webhook-meta"].textContent = "Multi-user bot";
+    els["tg-webhook-meta"].removeAttribute("title");
+    els["override-dialog"].close();
+    if (state.dbTable === "telegram_users") {
+      ++state.reqSeq.db;
+      renderDbPreview([]);
+      els["db-table-wrap"].classList.remove("is-loading");
+      els["db-engine-meta"].textContent = "Khusus Superadmin";
+    }
+  }
   els["pump-lock-chip"].hidden = authed;
   els["cal-lock-chip"].hidden = authed;
 
   els["tg-locked-card"].hidden = authed;
   els["tg-admin-content"].hidden = !authed;
   els["btn-refresh-tg"].hidden = !authed;
+  renderTelegramSummary();
   if (authed && state.view === "telegram") fetchTelegramUsers();
 }
 
+function setPasswordVisible(visible) {
+  const btn = els["btn-toggle-password"];
+  els["login-password"].type = visible ? "text" : "password";
+  btn.title = visible ? "Sembunyikan password" : "Tampilkan password";
+  btn.setAttribute("aria-label", btn.title);
+  btn.setAttribute("aria-pressed", String(visible));
+  els["pw-icon-use"].setAttribute("href", visible ? "#i-eye-off" : "#i-eye");
+}
+function clearPassword() {
+  els["login-password"].value = "";
+  setPasswordVisible(false);
+  els["login-caps"].hidden = true;
+}
 function openLoginModal() {
   const dlg = els["login-dialog"];
+  if (dlg.open) return;
+  closeDrawer(false);
+  els["override-dialog"].close();
   els["login-error"].hidden = true;
-  els["login-password"].value = "";
-  if (!els["login-username"].value) els["login-username"].value = "superadmin";
-  if (!dlg.open) dlg.showModal();
-  els["login-password"].focus();
+  for (const field of ["login-username", "login-password"]) {
+    els[field].removeAttribute("aria-invalid");
+    els[field + "-error"].hidden = true;
+  }
+  clearPassword();
+  dlg.showModal();
+  els[
+    els["login-username"].value ? "login-password" : "login-username"
+  ].focus();
 }
-
 async function handleLogin(e) {
   e.preventDefault();
-  els["login-error"].hidden = true;
   const btn = els["btn-submit-login"];
+  if (btn.disabled) return;
+  els["login-error"].hidden = true;
+  const body = {
+    username: els["login-username"].value.trim(),
+    password: els["login-password"].value,
+  };
+  let invalid = null;
+  for (const [field, value] of Object.entries(body)) {
+    const id = "login-" + field;
+    els[id].setAttribute("aria-invalid", String(!value));
+    els[id + "-error"].hidden = Boolean(value);
+    if (!value && !invalid) invalid = els[id];
+  }
+  if (invalid) {
+    invalid.focus();
+    return;
+  }
   btn.disabled = true;
+  btn.setAttribute("aria-busy", "true");
+  els["login-submit-label"].textContent = "Memeriksa…";
   try {
-    const res = await fetch(`${API_BASE}/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
-      body: JSON.stringify({
-        username: els["login-username"].value.trim(),
-        password: els["login-password"].value,
-      }),
-    });
-    if (res.status === 401) throw new Error("Username atau password salah.");
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok)
-      throw new Error(data.error || `Login gagal (HTTP ${res.status}).`);
+    const data = await api("/auth/login", { method: "POST", body });
+    if (!data?.ok) throw new Error("Sesi gagal dibuat.");
+    ++state.reqSeq.status;
     state.authenticated = true;
     els["login-dialog"].close();
-    els["login-password"].value = "";
     updateAuthUI();
-    announce("Berhasil masuk sebagai Superadmin.");
+    notify("Berhasil masuk sebagai Superadmin.");
+    if (state.view === "database") fetchDatabase();
+    await fetchStatus();
   } catch (err) {
-    els["login-error"].textContent = err.message;
+    els["login-error-text"].textContent =
+      err.status === 401 ? "Username atau password salah." : err.message;
     els["login-error"].hidden = false;
+    setPasswordVisible(false);
     els["login-password"].select();
   } finally {
     btn.disabled = false;
+    btn.removeAttribute("aria-busy");
+    els["login-submit-label"].textContent = "Masuk";
   }
 }
-
 async function handleAuthButton() {
+  closeDrawer(false);
   if (!state.authenticated) {
-    closeDrawer(false);
     openLoginModal();
     return;
   }
+  if (
+    !(await confirmAction(
+      "Keluar dari dashboard?",
+      "Pemantauan tetap tersedia untuk pengunjung.",
+      "Keluar",
+    ))
+  )
+    return;
   try {
-    await fetch(`${API_BASE}/auth/logout`, {
-      method: "POST",
-      credentials: "same-origin",
-    });
-  } catch {
-    // Cookie is cleared server-side; local state resets regardless.
+    await api("/auth/logout", { method: "POST" });
+    ++state.reqSeq.status;
+    state.statusBusy = false;
+    state.authenticated = false;
+    updateAuthUI();
+    notify("Sesi Superadmin berakhir.");
+  } catch (err) {
+    notify(err.message, "error");
   }
-  state.authenticated = false;
-  updateAuthUI();
-  announce("Keluar dari sesi Superadmin.");
 }
 
-/* ---------- Status & overview ---------- */
-
 async function fetchStatus() {
+  const seq = ++state.reqSeq.status;
+  state.statusBusy = true;
   try {
     const data = await api("/status");
+    if (seq !== state.reqSeq.status) return;
     clearPageError();
     if (data.server_time) {
       const st = Date.parse(data.server_time);
       if (!Number.isNaN(st)) state.clockOffset = st - Date.now();
     }
+    state.runtime = data.runtime === "vercel" ? "vercel" : "local";
     if (state.authenticated !== Boolean(data.authenticated)) {
       state.authenticated = Boolean(data.authenticated);
       updateAuthUI();
     }
-    state.runtime = data.runtime === "vercel" ? "vercel" : "local";
     state.mqtt = data.mqtt || null;
     state.dbConnected = Boolean(data.database_connected);
     state.dbEngine = data.database_engine || "";
-    if (data.device_id) els["sb-device-id"].textContent = data.device_id;
+    if (data.device_id) {
+      els["sb-device-id"].textContent = data.device_id;
+      els["ov-device-tab"].textContent = data.device_id;
+    }
     if (data.config) {
       state.config = { ...state.config, ...data.config };
       if (!state.configDirty) hydrateConfigForm(state.config);
     }
     state.stats = data.stats || null;
-    if (data.telemetry) state.telemetry = data.telemetry;
+    if (
+      data.telemetry &&
+      (!state.telemetry ||
+        Date.parse(data.telemetry.received_at) >=
+          Date.parse(state.telemetry.received_at))
+    )
+      state.telemetry = data.telemetry;
     if (data.telegram) state.telegramSummary = data.telegram;
     state.online = true;
     if (!data.database_connected && data.database_error) {
       showPageError(`Database: ${data.database_error}`);
     }
   } catch (err) {
+    if (seq !== state.reqSeq.status) return;
     state.online = false;
     showPageError(`Server tidak merespons (${err.message}).`);
   }
+  state.statusBusy = false;
+  if (state.runtime === "local" && state.online && !state.eventSource)
+    connectStream();
   renderAll();
 }
 
@@ -534,10 +619,11 @@ function renderConnection() {
   }
   els["sb-device"].dataset.state = s;
   els["sb-conn-label"].textContent = label;
-  els["mobile-live-dot"].dataset.state = s;
-  els["mobile-live-dot"].title = label;
-  els["mobile-live-dot"].setAttribute("aria-label", `Status koneksi: ${label}`);
+  els["top-conn"].dataset.state = s;
+  els["top-conn"].title = label;
+  els["top-conn"].setAttribute("aria-label", `Status koneksi: ${label}`);
 
+  els["top-conn-label"].textContent = label;
   let runtime = NO_DATA;
   if (state.online) {
     if (state.runtime === "vercel") runtime = "Vercel Cloud";
@@ -563,19 +649,13 @@ function renderTicks(container, count, filled, toneFn) {
 function renderOverview() {
   const t = state.telemetry;
   const cfg = activeCfg();
-  const fresh = isFresh();
+  const fresh = state.online && isFresh();
   const age = telemetryAgeMs();
 
   // Header pills
-  if (t) {
-    els["ov-updated-text"].textContent =
-      `Diperbarui ${fmtClock(t.received_at, true)}`;
-    els["ov-updated-dot"].dataset.state = fresh ? "online" : "waiting";
-  } else {
-    els["ov-updated-text"].textContent = "Menunggu data";
-    els["ov-updated-dot"].dataset.state =
-      state.online === false ? "offline" : "waiting";
-  }
+  els["ov-updated-text"].textContent = t
+    ? "Diperbarui " + fmtClock(t.received_at, true)
+    : "Menunggu data";
   els["ov-mode-pill"].textContent = `Mode ${cfg.mode}`;
 
   // Alerts
@@ -589,46 +669,7 @@ function renderOverview() {
       `Terakhir ${fmtTime(t.received_at)} · ${fmtAgo(age)}`;
   }
 
-  // Moisture
-  const dry = cfg.dry_threshold;
-  const wet = cfg.wet_threshold;
-  els["hm-zone-dry"].style.cssText = `left:0;width:${dry}%`;
-  els["hm-zone-band"].style.cssText =
-    `left:${dry}%;width:${Math.max(0, wet - dry)}%`;
-  els["hm-zone-wet"].style.cssText = `left:${wet}%;right:0`;
-  els["hm-mark-dry"].style.left = `${dry}%`;
-  els["hm-mark-wet"].style.left = `${wet}%`;
-  els["hm-label-dry"].textContent = `ON ${dry}%`;
-  els["hm-label-wet"].textContent = `OFF ${wet}%`;
-  els["lg-dry"].textContent = `< ${dry}%`;
-  els["lg-band"].textContent = `${dry}-${wet}%`;
-  els["lg-wet"].textContent = `≥ ${wet}%`;
-  els["m-adc-dry"].textContent = String(cfg.adc_dry);
-  els["m-adc-wet"].textContent = String(cfg.adc_wet);
-
-  if (t) {
-    const pct = clamp(Number(t.moisture_pct), 0, 100);
-    els["m-value"].textContent = String(pct);
-    els["m-class"].textContent = soilWord(t.soil_status);
-    els["m-class"].dataset.tone = soilTone(t.soil_status);
-    els["m-adc"].textContent = String(t.adc_raw);
-    els["hm-needle"].hidden = false;
-    els["hm-needle"].style.left = `${pct}%`;
-    els["hm-fill"].style.width = `${pct}%`;
-    els["m-meter"].setAttribute("aria-valuenow", String(pct));
-    els["m-meter"].setAttribute(
-      "aria-valuetext",
-      `${pct}%, ${soilWord(t.soil_status)}, ambang ON ${dry}%, OFF ${wet}%`,
-    );
-  } else {
-    els["m-value"].textContent = NO_DATA;
-    els["m-class"].textContent = "Menunggu";
-    els["m-class"].dataset.tone = "muted";
-    els["m-adc"].textContent = NO_DATA;
-    els["hm-needle"].hidden = true;
-    els["hm-fill"].style.width = "0";
-    els["m-meter"].setAttribute("aria-valuetext", "Belum ada data");
-  }
+  renderGauge(t, cfg);
 
   // Pump
   const maxSec = cfg.max_pump_sec;
@@ -641,6 +682,9 @@ function renderOverview() {
   } else if (locked) {
     stateEl.textContent = "TERKUNCI";
     stateEl.dataset.tone = "down";
+  } else if (!fresh) {
+    stateEl.textContent = "TERTUNDA";
+    stateEl.dataset.tone = "warn";
   } else if (pumpOn) {
     stateEl.textContent = "MENYALA";
     stateEl.dataset.tone = "accent";
@@ -648,7 +692,8 @@ function renderOverview() {
     stateEl.textContent = "MATI";
     stateEl.dataset.tone = "muted";
   }
-  els["p-run"].textContent = `${locked ? maxSec : runSec} / ${maxSec} dtk`;
+  els["p-run"].textContent =
+    `${!t ? NO_DATA : locked ? maxSec : runSec} / ${maxSec} dtk`;
   const tickCount = 56;
   const filled = locked
     ? tickCount
@@ -664,61 +709,18 @@ function renderOverview() {
   els["btn-mode-manual"].setAttribute("aria-pressed", String(manual));
   const toggle = els["btn-pump-toggle"];
   toggle.textContent = pumpOn ? "Matikan" : "Nyalakan";
-  toggle.className = pumpOn ? "btn btn-danger-ghost" : "btn btn-accent";
-  toggle.disabled = locked;
+  toggle.className = pumpOn ? "btn btn-danger-ghost" : "btn btn-primary";
+  toggle.disabled =
+    locked || (!pumpOn && state.authenticated && (!fresh || !state.online));
   els["btn-reset-safety"].hidden = !locked;
 
   const ovr = Boolean(t && t.override_active);
   els["override-chip"].textContent = ovr ? "Aktif" : "Nonaktif";
   els["override-chip"].dataset.tone = ovr ? "warn" : "muted";
 
-  // Today strip
-  const st = state.stats;
-  els["s-cycles"].textContent = st ? String(st.cycles_today) : NO_DATA;
-  els["s-pump-sec"].textContent = st ? fmtDur(st.pump_seconds_today) : NO_DATA;
-  els["s-avg"].textContent =
-    st && st.avg_moisture_today !== null
-      ? `${st.avg_moisture_today}%`
-      : NO_DATA;
-  els["s-readings"].textContent = st ? String(st.readings_today) : NO_DATA;
-  els["s-cutoffs"].textContent = st
-    ? String(st.safety_cutoffs_today ?? 0)
-    : NO_DATA;
-  els["s-cutoffs"].dataset.tone =
-    st && st.safety_cutoffs_today > 0 ? "down" : "";
-
-  // Links
-  if (state.online) {
-    if (state.runtime === "vercel") {
-      els["ln-link-val"].textContent = "HTTPS ingest";
-      setChip(
-        els["ln-link-chip"],
-        fresh ? "Aktif" : "Menunggu",
-        fresh ? "up" : "warn",
-      );
-    } else {
-      els["ln-link-val"].textContent = "HiveMQ MQTT";
-      const ok = Boolean(state.mqtt?.connected);
-      setChip(
-        els["ln-link-chip"],
-        ok ? "Terhubung" : "Putus",
-        ok ? "up" : "down",
-      );
-    }
-    els["ln-db-val"].textContent = state.dbEngine || NO_DATA;
-    setChip(
-      els["ln-db-chip"],
-      state.dbConnected ? "Aktif" : "Putus",
-      state.dbConnected ? "up" : "down",
-    );
-  } else if (state.online === false) {
-    els["ln-link-val"].textContent = NO_DATA;
-    setChip(els["ln-link-chip"], "Offline", "down");
-    els["ln-db-val"].textContent = NO_DATA;
-    setChip(els["ln-db-chip"], "Offline", "down");
-  }
-
-  drawOled();
+  renderMetrics(cfg);
+  renderAttention();
+  renderStation();
 }
 
 function setChip(el, text, tone) {
@@ -733,26 +735,225 @@ function renderTelegramSummary() {
     pending: 0,
     blocked: 0,
   };
-  const pending = Number(tg.pending || 0);
+  const pending = state.authenticated ? Number(tg.pending || 0) : 0;
   els["nav-pending-count"].textContent = String(pending);
   els["nav-pending-count"].hidden = pending <= 0;
   els["nav-pending-count"].title = `${pending} pendaftar menunggu persetujuan`;
-  els["ln-tg-val"].textContent = `${tg.active ?? 0} aktif`;
-  if (pending > 0) setChip(els["ln-tg-chip"], `${pending} menunggu`, "warn");
-  else setChip(els["ln-tg-chip"], "Kelola", "muted");
 }
 
-/* ---------- Trend chart ---------- */
+function renderGauge(t, cfg) {
+  const value = t ? clamp(Number(t.moisture_pct), 0, 100) : null;
+  const gauge = els["m-gauge"];
+  els["m-value"].textContent = value ?? NO_DATA;
+  els["m-adc-line"].textContent = "ADC " + (t?.adc_raw ?? NO_DATA);
+  if (t) gauge.setAttribute("aria-valuenow", value);
+  else gauge.removeAttribute("aria-valuenow");
+  gauge.setAttribute(
+    "aria-valuetext",
+    t ? value + "% · " + soilWord(t.soil_status) : "Belum ada data",
+  );
+  setChip(
+    els["m-class"],
+    t ? soilWord(t.soil_status) : "Menunggu",
+    t ? soilTone(t.soil_status) : "muted",
+  );
+  const ticks = els["gauge-ticks"];
+  function mark(pct, start, end, tone, width) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("transform", "rotate(" + pct * 1.8 + " 120 124)");
+    line.setAttribute("x1", start);
+    line.setAttribute("x2", end);
+    line.setAttribute("y1", 124);
+    line.setAttribute("y2", 124);
+    line.setAttribute("stroke-width", width);
+    line.setAttribute("stroke-linecap", "round");
+    line.setAttribute("stroke", "var(--" + tone + ")");
+    return line;
+  }
+  if (!ticks.hasChildNodes()) {
+    for (let i = 0; i < 50; i++)
+      ticks.append(mark((i * 100) / 49, 14, 32, "line-2", 3.9));
+  }
+  Array.from(ticks.children).forEach((tick, i) => {
+    const active = t && value > i * 2;
+    tick.setAttribute(
+      "stroke",
+      active
+        ? "var(--" +
+            (value < cfg.dry_threshold
+              ? "down"
+              : value >= cfg.wet_threshold
+                ? "accent"
+                : "up") +
+            ")"
+        : "var(--line-2)",
+    );
+  });
+  els["gauge-marks"].replaceChildren(
+    mark(cfg.dry_threshold, 4, 9, "down", 3),
+    mark(cfg.wet_threshold, 4, 9, "accent", 3),
+  );
+  els["r-mode"].textContent = cfg.mode;
+  els["r-band"].textContent = cfg.dry_threshold + "–" + cfg.wet_threshold + "%";
+  els["r-cal"].textContent = cfg.adc_dry + " / " + cfg.adc_wet;
+  els["r-uptime"].textContent = isNum(t?.uptime_sec)
+    ? fmtDur(t.uptime_sec)
+    : NO_DATA;
+}
+
+function renderMetrics(cfg) {
+  const s = state.stats;
+  const cycles = s?.cycles_today,
+    cutoffs = s?.safety_cutoffs_today,
+    secs = s?.pump_seconds_today,
+    avg = s?.avg_moisture_today;
+  els["k-cycles"].textContent = cycles ?? NO_DATA;
+  els["k-pump"].textContent = isNum(secs) ? fmtDur(secs) : NO_DATA;
+  els["k-avg"].textContent = isNum(avg) ? avg + "%" : NO_DATA;
+  els["k-readings"].textContent =
+    s?.readings_today?.toLocaleString("id-ID") ?? NO_DATA;
+  els["k-readings-foot"].textContent = fmtClock(
+    state.telemetry?.received_at,
+    true,
+  );
+  els["k-avg-target"].textContent =
+    cfg.dry_threshold + "–" + cfg.wet_threshold + "%";
+  els["k-cycles-foot"].textContent = isNum(cutoffs)
+    ? cutoffs + " penghentian otomatis"
+    : NO_DATA;
+  els["k-pump-foot"].textContent = cycles
+    ? "Rata-rata " + fmtDur(secs / cycles)
+    : "Per siklus";
+  els["k-pump-target"].textContent = "Maks. " + cfg.max_pump_sec + " dtk";
+  const bar = (name, fraction) =>
+    els["k-" + name + "-bar"].style.setProperty(
+      "--progress",
+      clamp(fraction || 0, 0, 1) * 100 + "%",
+    );
+  bar("cycles", cycles ? 1 - cutoffs / cycles : 0);
+  els["k-cycles-bar"].classList.toggle("has-cutoffs", cutoffs > 0);
+  bar("pump", cycles ? secs / cycles / cfg.max_pump_sec : 0);
+  bar("avg", avg / 100);
+  const band = els["k-avg-bar"].querySelector(".kb-zone");
+  band.style.left = cfg.dry_threshold + "%";
+  band.style.width = cfg.wet_threshold - cfg.dry_threshold + "%";
+}
+
+function renderActivity() {
+  const rows = state.readings;
+  const area = els["act-grid"];
+  area.replaceChildren();
+  const totals = { KERING: 0, OPTIMAL: 0, BASAH: 0 };
+  const path = [];
+  rows.forEach((r, i) => {
+    const cell = document.createElement("i"),
+      status = soilWord(r.soil_status);
+    totals[status]++;
+    cell.dataset.s = status;
+    cell.classList.toggle("watering", Boolean(Number(r.pump_on)));
+    cell.title =
+      fmtTime(r.recorded_at) +
+      " · " +
+      r.moisture_pct +
+      "% · " +
+      status +
+      (Number(r.pump_on) ? " · Pompa ON" : "");
+    area.append(cell);
+    const x = rows.length === 1 ? 100 : (200 * i) / (rows.length - 1);
+    path.push(
+      (i ? "L" : "M") +
+        x +
+        " " +
+        (26 - 0.24 * clamp(Number(r.moisture_pct), 0, 100)),
+    );
+  });
+  els["k-spark-line"].setAttribute("d", path.join(" "));
+  els["k-spark-area"].setAttribute(
+    "d",
+    rows.length > 1 ? path.join(" ") + " L200 28 H0Z" : "",
+  );
+  els["act-count"].textContent = rows.length;
+  els["act-dry"].textContent = totals.KERING;
+  els["act-ok"].textContent = totals.OPTIMAL;
+  els["act-wet"].textContent = totals.BASAH;
+  els["act-from"].textContent = fmtClock(rows[0]?.recorded_at, true);
+  els["act-to"].textContent = fmtClock(rows.at(-1)?.recorded_at, true);
+  area.setAttribute(
+    "aria-label",
+    Object.entries(totals)
+      .map(([k, v]) => k + " " + v)
+      .join(", "),
+  );
+  if (!rows.length) area.textContent = "Belum ada bacaan";
+}
+
+function renderAttention() {
+  const warnings = [];
+  if (state.telemetry?.safety_locked)
+    warnings.push(["Pompa terkunci", "Reset kunci", "#ringkasan"]);
+  if (state.telemetry && (!state.online || !isFresh()))
+    warnings.push(["Data tertunda", fmtAgo(telemetryAgeMs()), "#ringkasan"]);
+  if (state.authenticated && state.telegramSummary?.pending)
+    warnings.push([
+      "Pendaftar Telegram",
+      state.telegramSummary.pending + " menunggu",
+      "#telegram",
+    ]);
+  const count = warnings.length;
+  els["attention-count"].hidden = !count;
+  els["attention-count"].textContent = count;
+  els["btn-attention"].setAttribute("aria-label", "Perlu perhatian " + count);
+  const list = els["alert-list"];
+  list.replaceChildren();
+  const items = [
+    ...warnings,
+    ...state.recent.map((r) => [
+      r.event_type.replaceAll("_", " "),
+      fmtTime(r.created_at),
+      "#riwayat",
+      r.detail,
+    ]),
+  ];
+  for (const [name, time, href, desc] of items.slice(0, 4)) {
+    const item = document.createElement("li"),
+      link = document.createElement("a"),
+      meta = document.createElement("span");
+    link.textContent = name;
+    link.href = href;
+    link.title = desc || name;
+    meta.textContent = time;
+    item.append(link, meta);
+    list.append(item);
+  }
+  if (!items.length) list.append(makeRow("Belum ada kejadian", ""));
+}
+
+async function fetchRecent() {
+  const seq = ++state.reqSeq.recent;
+  try {
+    const data = await api("/events?limit=4");
+    if (seq !== state.reqSeq.recent) return;
+    state.recent = data.rows || [];
+    renderAttention();
+  } catch {
+    if (seq === state.reqSeq.recent)
+      els["alert-list"].replaceChildren(makeRow("Kejadian tidak tersedia", ""));
+  }
+}
 
 async function fetchReadings() {
+  const seq = ++state.reqSeq.readings;
   try {
-    const data = await api("/readings?limit=60");
+    const data = await api("/readings?limit=" + state.range);
+    if (seq !== state.reqSeq.readings) return;
     state.readings = Array.isArray(data) ? data : [];
-    if (state.hoverIdx >= state.readings.length) state.hoverIdx = -1;
-  } catch {
-    // The page-level note from fetchStatus covers connectivity errors.
+    state.hoverIdx = -1;
+    renderActivity();
+    drawChart();
+  } catch (err) {
+    if (seq === state.reqSeq.readings)
+      showPageError("Bacaan gagal dimuat. " + err.message);
   }
-  drawChart();
 }
 
 function drawChart() {
@@ -938,7 +1139,6 @@ function scrubTo(idx) {
 
 const OLED_W = 128;
 const OLED_H = 64;
-let oledBuf = null;
 
 function oledText(ctx, str, x, y, size = 1) {
   ctx.font = `bold ${size === 2 ? 16 : 8}px "IBM Plex Mono", Consolas, monospace`;
@@ -950,7 +1150,7 @@ function oledText(ctx, str, x, y, size = 1) {
 }
 
 function oledLinkCode() {
-  if (!state.telemetry || !isFresh()) return "--";
+  if (!state.telemetry || !state.online || !isFresh()) return "--";
   if (state.runtime === "vercel") return "CL";
   return state.mqtt?.connected ? "MQ" : "W+";
 }
@@ -969,11 +1169,16 @@ function composeOled(ctx) {
   }
 
   const cfg = activeCfg();
-  oledText(ctx, "KELOMPOK 5 - SARDEN", 0, 0);
+  oledText(
+    ctx,
+    state.online && isFresh() ? "KELOMPOK 5 - SARDEN" : "DATA TERTUNDA",
+    0,
+    0,
+  );
   ctx.fillStyle = "#000";
-  ctx.fillRect(108, 0, 20, 9);
+  ctx.fillRect(114, 0, 14, 9);
   ctx.fillStyle = "#fff";
-  oledText(ctx, oledLinkCode(), 110, 0);
+  oledText(ctx, oledLinkCode(), 116, 0);
   ctx.fillRect(0, 10, OLED_W, 1);
 
   const pct = clamp(Number(t.moisture_pct), 0, 100);
@@ -1005,48 +1210,297 @@ function composeOled(ctx) {
   oledText(ctx, foot, 0, 56);
 }
 
-function drawOled() {
-  if (state.view !== "overview") return;
-  const canvas = els["oled-canvas"];
-  const fit = fitCanvas(canvas);
-  if (!fit) return;
-  const { ctx, w, h } = fit;
+// ---------- Station illustration and detail dialog ----------
+const PARTS = {
+  sensor: ["Sensor kelembaban", "HW-390 v2.0", "gauge"],
+  pump: ["Pompa diafragma", "R385 · 12 V DC", "power"],
+  reservoir: ["Reservoir air", "Saluran masuk pompa", "drop"],
+  oled: ["Layar OLED", "SH1106G · 128 × 64", "wave"],
+  esp32: ["Kontroler ESP32", "ESP32-WROOM-32", "cpu"],
+  mosfet: ["Penggerak pompa", "IRF520 · Active-HIGH", "chip"],
+  adapter: ["Adaptor daya", "12 V DC", "power"],
+};
+const stage = () => els["hero-stage"];
+let detailPart = null;
+let expanded = false;
 
-  if (!oledBuf) {
-    oledBuf = document.createElement("canvas");
-    oledBuf.width = OLED_W;
-    oledBuf.height = OLED_H;
-  }
-  const bctx = oledBuf.getContext("2d", { willReadFrequently: true });
-  composeOled(bctx);
-  const px = bctx.getImageData(0, 0, OLED_W, OLED_H).data;
+function notify(message, tone = "ok") {
+  const note = document.createElement("div");
+  note.className = "toast";
+  note.dataset.tone = tone;
+  note.textContent = message;
+  els["toast-stack"].replaceChildren(note);
+  setTimeout(() => note.remove(), 4400);
+}
 
-  const s = Math.min(w / OLED_W, h / OLED_H);
-  const ox = (w - s * OLED_W) / 2;
-  const oy = (h - s * OLED_H) / 2;
-  const dot = s >= 2.5 ? s * 0.84 : s;
-
-  ctx.fillStyle = "#020304";
-  ctx.fillRect(0, 0, w, h);
-  ctx.fillStyle = "#dfeaff";
-  ctx.shadowColor = "rgba(150, 190, 255, 0.55)";
-  ctx.shadowBlur = s * 1.1;
-  for (let y = 0; y < OLED_H; y++) {
-    for (let x = 0; x < OLED_W; x++) {
-      if (px[(y * OLED_W + x) * 4] > 110) {
-        ctx.fillRect(ox + x * s, oy + y * s, dot, dot);
-      }
-    }
-  }
-  ctx.shadowBlur = 0;
-
-  const t = state.telemetry;
-  canvas.setAttribute(
-    "aria-label",
-    t
-      ? `Cermin OLED: ${t.moisture_pct}% ${soilWord(t.soil_status)}, ADC ${t.adc_raw}, pompa ${t.safety_locked ? "terkunci" : t.pump_on ? "menyala" : "mati"}`
-      : "Cermin OLED: menunggu telemetri",
+function confirmAction(title, text, label, danger = false) {
+  const dialog = els["confirm-dialog"];
+  if (dialog.open) return Promise.resolve(false);
+  els["confirm-title"].textContent = title;
+  els["confirm-body"].textContent = text;
+  els["confirm-ok"].textContent = label;
+  els["confirm-ok"].className = danger ? "btn btn-danger" : "btn btn-primary";
+  dialog.returnValue = "";
+  dialog.showModal();
+  els["confirm-cancel"].focus();
+  return new Promise((resolve) =>
+    dialog.addEventListener(
+      "close",
+      () => resolve(dialog.returnValue === "yes"),
+      { once: true },
+    ),
   );
+}
+
+async function loadArt(kind) {
+  const wrap = els["art-" + kind];
+  // Trusted, same-origin assets only. The img remains available if loading fails.
+  if (location.protocol === "file:") return;
+  try {
+    const res = await fetch(wrap.querySelector("img").src, {
+      mode: "same-origin",
+    });
+    if (!res.ok) return;
+    const svg = new DOMParser().parseFromString(
+      await res.text(),
+      "image/svg+xml",
+    ).documentElement;
+    if (svg.localName !== "svg" || !svg.classList.contains(kind + "-art"))
+      return;
+    wrap.replaceChildren(document.importNode(svg, true));
+    const names =
+      kind === "station"
+        ? { "part-pot": "sensor", "part-tubes": "pump", "part-wires": "esp32" }
+        : {};
+    for (const group of wrap.querySelectorAll(".st-part,.wd-part")) {
+      group.dataset.part = names[group.id] || group.id.split("-")[1];
+    }
+  } catch {
+    wrap.dataset.fallback = "true";
+  }
+}
+
+function setArt(kind) {
+  const wiring = kind === "wiring";
+  stage().dataset.art = kind;
+  els["art-station"].hidden = wiring;
+  els["art-wiring"].hidden = !wiring;
+  els["hero-sub"].textContent = wiring
+    ? "Jalur sinyal dan daya"
+    : "Komponen fisik & nilai langsung";
+  document
+    .querySelectorAll("button[data-art]")
+    .forEach((b) =>
+      b.setAttribute("aria-pressed", String(b.dataset.art === kind)),
+    );
+  drawOled();
+}
+
+function renderStation() {
+  const t = state.telemetry;
+  const live = state.online && isFresh();
+  for (const b of document.querySelectorAll("button[data-part=pump]"))
+    b.dataset.tone = els["p-state"].dataset.tone;
+  const running = Boolean(live && t?.pump_on && !t.safety_locked);
+  stage().dataset.live = String(Boolean(live));
+  stage().dataset.running = String(running);
+  const values = {
+    sensor: t?.moisture_pct ?? NO_DATA,
+    pump: els["p-state"].textContent,
+    esp: live ? "Online" : t ? "Tertunda" : NO_DATA,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    els["co-" + key + "-val"].textContent = value;
+    els["cl-" + key].textContent = key === "sensor" && t ? value + "%" : value;
+  }
+  els["co-pump-sub"].textContent = els["p-run"].textContent;
+  els["co-esp-sub"].textContent =
+    state.runtime === "vercel" ? "HTTPS · Cloud" : "MQTT · Lokal";
+  els["co-sensor-sub"].textContent = t
+    ? "ADC " + t.adc_raw
+    : "HW-390 · GPIO 34";
+  drawOled();
+  if (detailPart) renderDetail();
+}
+
+function renderDetail() {
+  const t = state.telemetry,
+    cfg = activeCfg();
+  const pump = els["p-state"].textContent;
+  const rows = {
+    sensor: [
+      ["Kelembaban", t ? t.moisture_pct + "%" : NO_DATA],
+      ["ADC mentah", t?.adc_raw],
+      ["Analog", "GPIO 34 · ADC1_CH6"],
+      ["Daya", "3V3 · GND"],
+      ["Ambang", cfg.dry_threshold + "–" + cfg.wet_threshold + "%"],
+    ],
+    esp32: [
+      ["Perangkat", els["sb-device-id"].textContent],
+      ["Chip", "ESP32-D0WD-V3"],
+      ["Koneksi", els["sb-conn-label"].textContent],
+      ["Uptime", els["r-uptime"].textContent],
+      ["Pompa", "GPIO 26"],
+      ["Sensor", "GPIO 34"],
+    ],
+    pump: [
+      ["Status", pump],
+      ["Durasi", els["p-run"].textContent],
+      ["Mode", cfg.mode],
+      ["Daya", "V+ / V− dari IRF520"],
+      ["Aliran", "Reservoir → pot"],
+    ],
+    reservoir: [
+      ["Saluran keluar", "Inlet R385"],
+      ["Pompa", pump],
+      ["Ketinggian air", "Tanpa sensor level"],
+    ],
+    oled: [
+      ["Alamat I2C", "0x3C"],
+      ["SDA / SCL", "GPIO 21 / GPIO 22"],
+      ["Daya", "3V3 · GND"],
+      ["Telemetri terakhir", fmtTime(t?.received_at)],
+    ],
+    mosfet: [
+      ["SIG", "GPIO 26"],
+      ["Referensi", "GND bersama"],
+      ["VIN+ / VIN−", "Adaptor 12 V"],
+      ["V+ / V−", "Pompa R385"],
+      ["Pompa", pump],
+    ],
+    adapter: [
+      ["Keluaran", "12 V DC"],
+      ["Tujuan", "VIN+ / VIN− IRF520"],
+      ["Ground", "GND bersama ESP32"],
+    ],
+  };
+  const body = els["detail-body"];
+  const list = body.querySelector("ul");
+  list.replaceChildren();
+  if (t && (!state.online || !isFresh()))
+    list.append(makeRow("Data tertunda", fmtTime(t.received_at)));
+  for (const [label, value] of rows[detailPart])
+    list.append(makeRow(label, value));
+}
+
+function makeRow(label, value) {
+  const row = document.createElement("li");
+  const key = document.createElement("span"),
+    val = document.createElement("strong");
+  key.textContent = label;
+  val.textContent = value ?? NO_DATA;
+  row.append(key, val);
+  return row;
+}
+
+function openDetail(part) {
+  if (!Object.hasOwn(PARTS, part)) return;
+  detailPart = part;
+  const [name, sub, icon] = PARTS[part];
+  els["detail-title"].textContent = name;
+  els["detail-sub"].textContent = sub;
+  els["detail-icon-use"].setAttribute("href", "#i-" + icon);
+  const body = els["detail-body"];
+  body.replaceChildren();
+  if (part === "oled") {
+    const screen = document.createElement("canvas");
+    screen.className = "detail-screen";
+    screen.setAttribute("role", "img");
+    body.append(screen);
+  }
+  const list = document.createElement("ul");
+  list.className = "stat-rows";
+  body.append(list);
+  renderDetail();
+  els["detail-dialog"].showModal();
+  drawOled();
+}
+
+function bindStation() {
+  const card = els["hero-card"];
+  const dialog = document.createElement("dialog");
+  dialog.className = "modal expanded";
+  dialog.setAttribute("aria-labelledby", "h-hero");
+  document.body.append(dialog);
+  const anchor = document.createComment("Station");
+  card.before(anchor);
+  const expand = els["btn-hero-expand"];
+  function expandStation() {
+    if (expanded) {
+      dialog.close();
+      return;
+    }
+    expanded = true;
+    dialog.append(card);
+    expand.querySelector("use").setAttribute("href", "#i-close");
+    expand.title = "Tutup tampilan besar";
+    expand.setAttribute("aria-label", expand.title);
+    dialog.showModal();
+    expand.focus();
+    dialog.scrollLeft = 0;
+  }
+  dialog.addEventListener("close", () => {
+    expanded = false;
+    anchor.after(card);
+    if (state.view === "calibration") setArt("station");
+    expand.querySelector("use").setAttribute("href", "#i-expand");
+    expand.title = "Perbesar arsitektur";
+    expand.setAttribute("aria-label", expand.title);
+    (state.view === "calibration" ? els["btn-open-wiring"] : expand).focus({
+      preventScroll: true,
+    });
+  });
+  expand.addEventListener("click", expandStation);
+  els["btn-open-wiring"].addEventListener("click", () => {
+    setArt("wiring");
+    expandStation();
+  });
+  card
+    .querySelectorAll("button[data-art]")
+    .forEach((b) => b.addEventListener("click", () => setArt(b.dataset.art)));
+  card.addEventListener("click", (ev) => {
+    const part = ev.target.closest("[data-part]")?.dataset.part;
+    if (part) openDetail(part);
+  });
+  els["detail-close"].addEventListener("click", () =>
+    els["detail-dialog"].close(),
+  );
+  els["detail-dialog"].addEventListener("close", () => {
+    detailPart = null;
+  });
+  const mini = card.querySelector(".callout-list");
+  mini.removeAttribute("aria-hidden");
+  mini.querySelectorAll("button").forEach((b) => b.removeAttribute("tabindex"));
+  loadArt("station");
+  loadArt("wiring");
+}
+
+function drawOled() {
+  // Keep the native pixel resolution even when the in-card display is very small.
+  const screen = els["hero-oled"];
+  if (screen.width !== OLED_W || screen.height !== OLED_H) {
+    screen.width = OLED_W;
+    screen.height = OLED_H;
+  }
+  const ctx = screen.getContext("2d");
+  composeOled(ctx);
+  const t = state.telemetry;
+  const label = t
+    ? "OLED " +
+      t.moisture_pct +
+      "%, ADC " +
+      t.adc_raw +
+      ", pompa " +
+      els["p-state"].textContent
+    : "Menunggu telemetri";
+  screen.setAttribute("aria-label", label);
+  const duplicate = els["detail-body"].querySelector("canvas");
+  if (duplicate) {
+    duplicate.width = OLED_W;
+    duplicate.height = OLED_H;
+    duplicate.getContext("2d").drawImage(screen, 0, 0);
+    duplicate.setAttribute("aria-label", label);
+  }
 }
 
 /* ---------- Riwayat ---------- */
@@ -1228,25 +1682,40 @@ function renderSessions(rows) {
 
 /* ---------- Telegram ---------- */
 
-async function fetchTelegramUsers() {
+async function fetchTelegramUsers(quiet = false) {
+  if (quiet && els["tg-users-list"].classList.contains("is-loading")) return;
+  const seq = ++state.reqSeq.users;
   if (!state.authenticated) return;
-  els["tg-users-list"].classList.add("is-loading");
+  if (!quiet) els["tg-users-list"].classList.add("is-loading");
   try {
-    const data = await api("/telegram/users", { admin: true });
+    const data = await api("/telegram/users" + (quiet ? "?brief=1" : ""), {
+      admin: true,
+    });
+    if (seq !== state.reqSeq.users || !state.authenticated) return;
+    els["auto-approve-state"].textContent = data.auto_approve_viewer
+      ? "Aktif · Langsung bisa memantau"
+      : "Perlu persetujuan Superadmin";
     els["btn-auto-approve"].setAttribute(
       "aria-checked",
       String(Boolean(data.auto_approve_viewer)),
     );
-    els["tg-webhook-meta"].textContent = data.webhook_url
-      ? `Webhook ${data.webhook_url}`
-      : data.bot_configured
-        ? "Polling lokal"
-        : "Token bot belum disetel";
-    els["tg-webhook-meta"].title = data.webhook_url || "";
+    if (!quiet)
+      els["tg-webhook-meta"].textContent = data.webhook_url
+        ? data.webhook_url === location.origin + "/api/telegram/webhook"
+          ? "Webhook aktif"
+          : "Webhook di alamat lain"
+        : data.bot_configured
+          ? state.runtime === "vercel"
+            ? "Webhook belum aktif"
+            : "Polling lokal"
+          : "Token bot belum disetel";
+    if (!quiet) els["tg-webhook-meta"].title = data.webhook_url || "";
+    if (quiet && JSON.stringify(state.users) === JSON.stringify(data.users))
+      return;
+    state.users = data.users;
     renderUsers(data.users || []);
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    if (err.status !== 401) notify(err.message, "error");
   } finally {
     els["tg-users-list"].classList.remove("is-loading");
   }
@@ -1341,59 +1810,69 @@ function renderUsers(users) {
       btn("Hapus", "btn-danger-ghost", (b) => confirmDelete(b, u.chat_id));
     }
 
+    if (!["blocked", "pending"].includes(u.role))
+      btn(
+        u.notify_enabled ? "Bisukan" : "Aktifkan notifikasi",
+        "btn-outline",
+        () =>
+          patchTelegramUser(u.chat_id, { notify_enabled: !u.notify_enabled }),
+      );
     li.append(av, info, chip, actions);
     list.appendChild(li);
   }
 }
 
-function confirmDelete(button, chatId) {
-  if (button.dataset.armed === "true") {
-    deleteTelegramUser(chatId);
+async function confirmDelete(button, chatId) {
+  if (
+    !(await confirmAction(
+      "Hapus pengguna?",
+      "ID " +
+        chatId +
+        " bisa mendaftar kembali. Gunakan Blokir untuk menolak akses.",
+      "Hapus",
+      true,
+    ))
+  )
     return;
-  }
-  button.dataset.armed = "true";
-  button.textContent = "Yakin hapus?";
-  window.setTimeout(() => {
-    if (button.isConnected) {
-      button.dataset.armed = "false";
-      button.textContent = "Hapus";
-    }
-  }, 4000);
-}
-
-async function patchTelegramUser(chatId, role) {
-  setFeedback(els["tg-feedback"], "Memperbarui role...");
   try {
-    const data = await api(`/telegram/users/${encodeURIComponent(chatId)}`, {
-      method: "PATCH",
-      body: { role },
-      admin: true,
-    });
-    const msg = `ID ${chatId} menjadi ${String(data.user?.role || role).toUpperCase()}.`;
-    setFeedback(els["tg-feedback"], msg, "ok");
-    announce(msg);
-    await fetchTelegramUsers();
-  } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
-  }
-}
-
-async function deleteTelegramUser(chatId) {
-  try {
-    await api(`/telegram/users/${encodeURIComponent(chatId)}`, {
+    await api("/telegram/users/" + encodeURIComponent(chatId), {
       method: "DELETE",
       admin: true,
     });
-    setFeedback(els["tg-feedback"], `ID ${chatId} dihapus.`, "ok");
-    announce(`ID ${chatId} dihapus.`);
+    notify("Pengguna dihapus.");
     await fetchTelegramUsers();
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    notify(err.message, "error");
   }
 }
-
+async function patchTelegramUser(chatId, role) {
+  const patch = typeof role === "string" ? { role } : role;
+  if (
+    patch.role &&
+    !(await confirmAction(
+      "Ubah akses Telegram?",
+      "ID " +
+        chatId +
+        " menjadi " +
+        patch.role +
+        ". Bot akan memberi tahu pengguna.",
+      "Terapkan",
+      patch.role === "blocked",
+    ))
+  )
+    return;
+  try {
+    await api("/telegram/users/" + encodeURIComponent(chatId), {
+      method: "PATCH",
+      body: patch,
+      admin: true,
+    });
+    notify("Pengguna diperbarui.");
+    await fetchTelegramUsers();
+  } catch (err) {
+    notify(err.message, "error");
+  }
+}
 async function toggleAutoApprove() {
   const btn = els["btn-auto-approve"];
   const next = btn.getAttribute("aria-checked") !== "true";
@@ -1405,16 +1884,17 @@ async function toggleAutoApprove() {
       admin: true,
     });
     btn.setAttribute("aria-checked", String(next));
-    setFeedback(
-      els["tg-feedback"],
+    els["auto-approve-state"].textContent = next
+      ? "Aktif · Langsung bisa memantau"
+      : "Perlu persetujuan Superadmin";
+    notify(
       next
         ? "Auto-Approve aktif."
         : "Auto-Approve nonaktif. Pendaftar baru menunggu.",
       "ok",
     );
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    if (err.status !== 401) notify(err.message, "error");
   } finally {
     btn.disabled = false;
   }
@@ -1422,74 +1902,99 @@ async function toggleAutoApprove() {
 
 async function addTelegramUser(e) {
   e.preventDefault();
-  const idInput = els["tg-add-chat-id"];
-  const chatId = idInput.value.trim();
-  if (!/^-?\d{3,20}$/.test(chatId)) {
-    idInput.setAttribute("aria-invalid", "true");
-    setFeedback(els["tg-feedback"], "Chat ID harus berupa angka.", "error");
-    idInput.focus();
+  const input = els["tg-add-chat-id"],
+    error = els["tg-add-error"];
+  const chat_id = input.value.trim();
+  const role = els["tg-add-role"].value;
+  const btn = e.currentTarget.querySelector("button[type=submit]");
+  error.hidden = true;
+  input.removeAttribute("aria-invalid");
+  if (!/^[1-9]\d{3,19}$/.test(chat_id)) {
+    error.textContent = "Masukkan User ID Telegram berupa 4–20 digit.";
+    error.hidden = false;
+    input.setAttribute("aria-invalid", "true");
+    input.focus();
     return;
   }
-  idInput.removeAttribute("aria-invalid");
+  if (state.users?.some((u) => String(u.chat_id) === chat_id)) {
+    error.textContent = "ID sudah terdaftar. Ubah akses di daftar pengguna.";
+    error.hidden = false;
+    input.focus();
+    return;
+  }
+  if (
+    role !== "viewer" &&
+    !(await confirmAction(
+      "Berikan akses kendali?",
+      "ID " +
+        chat_id +
+        " akan menjadi " +
+        role +
+        " dan dapat mengendalikan pompa.",
+      "Tambahkan",
+    ))
+  )
+    return;
+  btn.disabled = true;
   try {
-    const data = await api("/telegram/users", {
+    await api("/telegram/users", {
       method: "POST",
-      body: {
-        chat_id: chatId,
-        first_name: els["tg-add-name"].value.trim(),
-        role: els["tg-add-role"].value,
-      },
       admin: true,
+      body: { chat_id, role, first_name: els["tg-add-name"].value.trim() },
     });
     els["tg-add-form"].reset();
-    setFeedback(
-      els["tg-feedback"],
-      `Chat ID ${data.user?.chat_id ?? chatId} disimpan (${String(data.user?.role || "").toUpperCase()}).`,
-      "ok",
-    );
+    notify("Pengguna Telegram ditambahkan.");
     await fetchTelegramUsers();
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    error.hidden = false;
+    error.textContent = err.message;
+  } finally {
+    btn.disabled = false;
   }
 }
-
 async function broadcastTest() {
-  setFeedback(els["tg-feedback"], "Mengirim siaran uji...");
+  if (
+    !(await confirmAction(
+      "Kirim siaran uji?",
+      "Bot akan mengirim pesan ke semua pengguna aktif yang menerima notifikasi.",
+      "Kirim",
+    ))
+  )
+    return;
   try {
     const data = await api("/telegram/broadcast", {
       method: "POST",
       body: {},
       admin: true,
     });
-    setFeedback(
-      els["tg-feedback"],
+    notify(
       `Siaran terkirim ke ${data.sent ?? 0} dari ${data.total ?? 0} pengguna aktif.`,
       "ok",
     );
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    if (err.status !== 401) notify(err.message, "error");
   }
 }
 
 async function setWebhook() {
-  setFeedback(els["tg-feedback"], "Memasang webhook...");
+  if (
+    !(await confirmAction(
+      "Pasang webhook?",
+      location.origin + "/api/telegram/webhook",
+      "Pasang",
+    ))
+  )
+    return;
   try {
     const data = await api("/telegram/set-webhook", {
       method: "POST",
       body: {},
       admin: true,
     });
-    setFeedback(
-      els["tg-feedback"],
-      `Webhook aktif: ${data.url || NO_DATA}`,
-      "ok",
-    );
+    notify(`Webhook aktif: ${data.url || NO_DATA}`, "ok");
     fetchTelegramUsers();
   } catch (err) {
-    if (err.status !== 401)
-      setFeedback(els["tg-feedback"], err.message, "error");
+    if (err.status !== 401) notify(err.message, "error");
   }
 }
 
@@ -1506,8 +2011,24 @@ async function sendControl(payload, okText) {
     openLoginModal();
     return;
   }
-  const fb = els["control-feedback"];
-  setFeedback(fb, "Mengirim perintah...");
+  if (state.sending) return;
+  if (
+    payload.pump_on &&
+    !(await confirmAction(
+      "Nyalakan pompa?",
+      "Mode manual dengan batas " + activeCfg().max_pump_sec + " detik.",
+      "Nyalakan",
+    ))
+  )
+    return;
+  if (
+    payload.pump_on &&
+    (!isFresh() || !state.online || state.telemetry?.safety_locked)
+  ) {
+    notify("Tunggu telemetri terbaru dan periksa kunci pompa.", "error");
+    return;
+  }
+  state.sending = true;
   try {
     const data = await api("/control", {
       method: "POST",
@@ -1515,10 +2036,14 @@ async function sendControl(payload, okText) {
       admin: true,
     });
     const msg = `${okText} (${deliveryWord(data.delivery)})`;
-    setFeedback(fb, msg, "ok");
+    els["override-dialog"].close();
+    notify(msg);
     announce(okText);
   } catch (err) {
-    setFeedback(fb, err.message, "error");
+    els["override-dialog"].close();
+    notify(err.message, "error");
+  } finally {
+    state.sending = false;
   }
 }
 
@@ -1526,6 +2051,14 @@ function updateOverridePreview() {
   const adc = Number(els["override-adc-range"].value);
   const cfg = activeCfg();
   els["override-adc-val"].textContent = String(adc);
+  const pct = mapAdcPct(adc, cfg.adc_dry, cfg.adc_wet);
+  const status =
+    pct < cfg.dry_threshold
+      ? "KERING"
+      : pct >= cfg.wet_threshold
+        ? "BASAH"
+        : "OPTIMAL";
+  setChip(els["override-class"], status, soilTone(status));
   els["override-pct-val"].textContent =
     `${mapAdcPct(adc, cfg.adc_dry, cfg.adc_wet)}%`;
 }
@@ -1564,7 +2097,7 @@ function hydrateConfigForm(cfg) {
 function readForm() {
   const out = {};
   for (const [key, id] of Object.entries(CFG_FIELDS))
-    out[key] = Number(els[id].value);
+    out[key] = els[id].valueAsNumber;
   return out;
 }
 
@@ -1773,7 +2306,7 @@ async function saveConfig(e) {
   if (problem) {
     const input = els[CFG_FIELDS[problem.field]];
     input.setAttribute("aria-invalid", "true");
-    els["config-error"].textContent = problem.msg;
+    els["config-error-text"].textContent = problem.msg;
     els["config-error"].hidden = false;
     input.focus();
     return;
@@ -1785,7 +2318,7 @@ async function saveConfig(e) {
 
   const btn = els["btn-save-config"];
   btn.disabled = true;
-  setFeedback(els["config-feedback"], "Menyimpan...");
+
   try {
     const data = await api("/config", {
       method: "PUT",
@@ -1797,12 +2330,11 @@ async function saveConfig(e) {
     hydrateConfigForm(state.config);
     renderOverview();
     const msg = `Kalibrasi tersimpan (${deliveryWord(data.delivery)}).`;
-    setFeedback(els["config-feedback"], msg, "ok");
+    notify(msg);
     announce(msg);
   } catch (err) {
-    setFeedback(els["config-feedback"], "");
     if (err.status !== 401) {
-      els["config-error"].textContent = err.message;
+      els["config-error-text"].textContent = err.message;
       els["config-error"].hidden = false;
     }
   } finally {
@@ -1817,10 +2349,13 @@ async function fetchDatabase() {
   const table = state.dbTable;
   els["h-db-preview"].textContent = table;
   renderDbTiles(null);
+  renderDbPreview([]);
+  els["db-empty"].hidden = true;
   els["db-table-wrap"].classList.add("is-loading");
   try {
     const data = await api(
       `/database/status?table=${encodeURIComponent(table)}`,
+      { admin: table === "telegram_users" },
     );
     if (seq !== state.reqSeq.db) return;
     els["db-engine-meta"].textContent =
@@ -1829,6 +2364,11 @@ async function fetchDatabase() {
     renderDbPreview(data.preview_rows || []);
   } catch (err) {
     if (seq !== state.reqSeq.db) return;
+    renderDbPreview([]);
+    if (err.status === 401) {
+      els["db-engine-meta"].textContent = "Khusus Superadmin";
+      return;
+    }
     els["db-engine-meta"].textContent = "Tidak terhubung";
     showPageError(`Database: ${err.message}`);
   } finally {
@@ -1932,7 +2472,7 @@ function connectStream() {
     schedulePoll();
   });
   es.addEventListener("error", () => {
-    if (es.readyState === EventSource.CLOSED) {
+    if (state.streamLive) {
       state.streamLive = false;
       schedulePoll();
     }
@@ -1960,7 +2500,10 @@ function connectStream() {
   });
   es.addEventListener("event", () => {
     fetchStatus();
-    if (state.view === "overview") fetchReadings();
+    if (state.view === "overview") {
+      fetchReadings();
+      fetchRecent();
+    }
     if (state.view === "history") fetchHistory();
   });
 }
@@ -1969,9 +2512,7 @@ function schedulePoll() {
   if (state.pollTimer) window.clearInterval(state.pollTimer);
   const every = state.streamLive ? 10000 : 5000;
   state.pollTimer = window.setInterval(() => {
-    if (document.hidden) return;
-    fetchStatus();
-    if (state.view === "overview") fetchReadings();
+    if (!state.statusBusy) refreshLive();
   }, every);
 }
 
@@ -1985,6 +2526,80 @@ function redrawCanvases() {
 }
 
 /* ---------- Event bindings ---------- */
+
+function bindStudio() {
+  bindStation();
+  els["btn-top-auth"].addEventListener("click", handleAuthButton);
+  els["btn-toggle-password"].addEventListener("click", () =>
+    setPasswordVisible(els["login-password"].type === "password"),
+  );
+  els["login-dialog"].addEventListener("close", clearPassword);
+  for (const event of ["keydown", "keyup"]) {
+    els["login-password"].addEventListener(event, (e) => {
+      els["login-caps"].hidden = !e.getModifierState("CapsLock");
+    });
+  }
+  for (const name of ["login-username", "login-password"]) {
+    els[name].addEventListener("input", () => {
+      els[name].removeAttribute("aria-invalid");
+      els[name + "-error"].hidden = true;
+      els["login-error"].hidden = true;
+    });
+  }
+  els["confirm-cancel"].addEventListener("click", () =>
+    els["confirm-dialog"].close("no"),
+  );
+  els["confirm-ok"].addEventListener("click", () =>
+    els["confirm-dialog"].close("yes"),
+  );
+  for (const name of ["pump-lock-chip", "cal-lock-chip"])
+    els[name].addEventListener("click", openLoginModal);
+  els["btn-open-override"].addEventListener("click", () => {
+    if (!state.authenticated) return openLoginModal();
+    els["override-adc-range"].value = state.telemetry?.adc_raw ?? 2200;
+    updateOverridePreview();
+    els["override-dialog"].showModal();
+  });
+  els["override-close"].addEventListener("click", () =>
+    els["override-dialog"].close(),
+  );
+  els["btn-attention"].addEventListener("click", () => {
+    if (
+      state.telemetry?.safety_locked ||
+      (state.telemetry && (!state.online || !isFresh()))
+    ) {
+      location.hash = "ringkasan";
+      requestAnimationFrame(() =>
+        els[
+          state.telemetry.safety_locked ? "alert-safety" : "alert-stale"
+        ].scrollIntoView({ block: "center" }),
+      );
+    } else if (state.authenticated && state.telegramSummary.pending)
+      location.hash = "telegram";
+    else location.hash = "riwayat";
+  });
+  const ranges = document.querySelectorAll("[data-range]");
+  ranges.forEach((btn) =>
+    btn.addEventListener("click", () => {
+      ranges.forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+      state.range = Number(btn.dataset.range);
+      fetchReadings();
+    }),
+  );
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refreshLive();
+  });
+}
+function refreshLive() {
+  if (document.hidden) return;
+  fetchStatus();
+  if (state.view === "overview") {
+    fetchReadings();
+    fetchRecent();
+  }
+  if (state.view === "telegram" && state.authenticated)
+    fetchTelegramUsers(true);
+}
 
 function bindEvents() {
   window.addEventListener("hashchange", () => {
@@ -2005,7 +2620,7 @@ function bindEvents() {
       if (a.dataset.view === state.view && isDrawerOpen()) closeDrawer(false);
     });
   });
-  els["ln-tg-chip"].addEventListener("click", () => closeDrawer(false));
+  bindStudio();
 
   // Sidebar
   els["btn-sidebar-collapse"].addEventListener("click", () => {
@@ -2063,8 +2678,7 @@ function bindEvents() {
     showView(state.view);
   });
   els["btn-refresh-overview"].addEventListener("click", () => {
-    fetchStatus();
-    fetchReadings();
+    refreshLive();
   });
 
   // Pump controls
@@ -2173,7 +2787,7 @@ function bindEvents() {
   els["tg-add-form"].addEventListener("submit", addTelegramUser);
   els["btn-tg-broadcast"].addEventListener("click", broadcastTest);
   els["btn-tg-webhook"].addEventListener("click", setWebhook);
-  els["btn-refresh-tg"].addEventListener("click", fetchTelegramUsers);
+  els["btn-refresh-tg"].addEventListener("click", () => fetchTelegramUsers());
 
   // Calibration
   for (const id of Object.values(CFG_FIELDS)) {
@@ -2194,7 +2808,6 @@ function bindEvents() {
   els["btn-reset-form"].addEventListener("click", () => {
     state.configDirty = false;
     hydrateConfigForm(state.config);
-    setFeedback(els["config-feedback"], "");
   });
   els["config-form"].addEventListener("submit", saveConfig);
 
@@ -2209,7 +2822,7 @@ function bindEvents() {
       raf = window.requestAnimationFrame(redrawCanvases);
     });
     ro.observe(els["chart-wrap"]);
-    ro.observe(els["oled-canvas"]);
+    ro.observe(stage());
     ro.observe(els["cal-canvas"]);
   }
 
@@ -2219,7 +2832,7 @@ function bindEvents() {
       renderConnection();
       renderOverview();
     }
-  }, 5000);
+  }, 2000);
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -2237,9 +2850,6 @@ document.addEventListener("DOMContentLoaded", () => {
   hydrateConfigForm(state.config);
   showView(viewFromHash());
   renderDbTiles(null);
-  fetchStatus().then(() => {
-    if (state.view === "overview") fetchReadings();
-  });
-  connectStream();
+  fetchStatus();
   schedulePoll();
 });

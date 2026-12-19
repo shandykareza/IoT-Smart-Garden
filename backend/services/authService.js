@@ -8,7 +8,7 @@ function getAdminUsername() {
 }
 
 function getAdminPassword() {
-  return process.env.ADMIN_PASSWORD || "sarden2026";
+  return process.env.ADMIN_PASSWORD || "";
 }
 
 function getSessionSecret() {
@@ -34,7 +34,7 @@ function signToken(username) {
       u: username,
       r: "superadmin",
       exp: Date.now() + SESSION_TTL_MS,
-    })
+    }),
   ).toString("base64url");
 
   const sig = crypto
@@ -58,7 +58,9 @@ function verifyToken(token) {
   if (!safeEqual(sig, expected)) return null;
 
   try {
-    const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
+    const parsed = JSON.parse(
+      Buffer.from(payload, "base64url").toString("utf8"),
+    );
     if (!parsed.exp || Date.now() > parsed.exp) return null;
     return { username: parsed.u, role: parsed.r };
   } catch {
@@ -73,13 +75,19 @@ function parseCookies(req) {
     const idx = part.indexOf("=");
     if (idx <= 0) continue;
     const key = part.slice(0, idx).trim();
-    const val = decodeURIComponent(part.slice(idx + 1).trim());
-    map[key] = val;
+    if (key === COOKIE_NAME) map[key] = part.slice(idx + 1).trim();
   }
   return map;
 }
 
+function isConfigured() {
+  return (
+    Boolean(getAdminPassword().trim()) &&
+    (!process.env.VERCEL || process.env.SESSION_SECRET?.length >= 32)
+  );
+}
 function getSession(req) {
+  if (!isConfigured()) return null;
   const cookies = parseCookies(req);
   return verifyToken(cookies[COOKIE_NAME]);
 }
@@ -104,13 +112,16 @@ function setSessionCookie(req, res, username) {
 function clearSessionCookie(res) {
   res.setHeader(
     "Set-Cookie",
-    `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+    `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
   );
 }
 
 function validateCredentials(username, password) {
   return (
-    safeEqual(username || "", getAdminUsername()) &&
+    isConfigured() &&
+    typeof username === "string" &&
+    typeof password === "string" &&
+    safeEqual(username, getAdminUsername()) &&
     safeEqual(password || "", getAdminPassword())
   );
 }
@@ -128,6 +139,7 @@ function requireSuperadmin(req, res, next) {
 }
 
 module.exports = {
+  isConfigured,
   getSession,
   setSessionCookie,
   clearSessionCookie,

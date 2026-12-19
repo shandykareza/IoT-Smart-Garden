@@ -1,0 +1,8 @@
+.env
+.env.*
+backend/.env
+backend/.env.*
+esp32_firmware/
+.agents/
+instruksi_tugas/
+tests/

@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" class="wiring-art" role="img" aria-label="Skema kabel: HW-390 ke GPIO 34, OLED SH1106G ke SDA 21 dan SCL 22, MOSFET IRF520 ke GPIO 26, pompa 12V dari MOSFET, adaptor 12V ke VIN MOSFET">
+  <style>
+    .wd-box { fill: var(--card, #fff); stroke: var(--line-2, rgba(0,0,0,.16)); stroke-width: 1.2; }
+    .wd-core { fill: var(--soft, #f1f1ef); stroke: var(--line-2, rgba(0,0,0,.16)); stroke-width: 1.2; }
+    .wd-title { fill: var(--ink, #17171a); font: 600 15px "Plus Jakarta Sans", system-ui, sans-serif; }
+    .wd-sub { fill: var(--muted, #66666d); font: 11px "IBM Plex Mono", ui-monospace, monospace; }
+    .wd-pin { fill: var(--ink-2, #48484d); font: 500 11px "IBM Plex Mono", ui-monospace, monospace; }
+    .wd-pin-dot { fill: var(--card, #fff); stroke: var(--ink-2, #48484d); stroke-width: 1.5; }
+    .wd-node { fill: var(--ink-2, #48484d); }
+    .w { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .w-vcc { stroke: #d63a3a; }
+    .w-gnd { stroke: var(--ink-2, #48484d); }
+    .w-sig { stroke: #e8890c; }
+    .w-sda { stroke: #2f7fdb; }
+    .w-scl { stroke: #22a05a; }
+    .w-12v { stroke: #d63a3a; stroke-width: 3.2; }
+    .w-12g { stroke: var(--ink-2, #48484d); stroke-width: 3.2; }
+    .wd-tag { fill: var(--soft, #f1f1ef); }
+    .wd-tag-text { fill: var(--muted, #66666d); font: 600 10px "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .04em; }
+  </style>
+
+  <!-- ===== Wires (drawn first) ===== -->
+  <!-- HW-390 -> ESP32 -->
+  <path class="w w-vcc" d="M250 190 H380" />
+  <path class="w w-gnd" d="M250 220 H380" />
+  <path class="w w-sig" d="M250 250 H380" />
+  <!-- OLED -> ESP32 -->
+  <path class="w w-sda" d="M250 360 H380" />
+  <path class="w w-scl" d="M250 390 H380" />
+  <path class="w w-vcc" d="M250 420 H296 Q300 420 300 416 V194 Q300 190 304 190" />
+  <path class="w w-gnd" d="M250 450 H316 Q320 450 320 446 V224 Q320 220 324 220" />
+  <circle class="wd-node" cx="300" cy="190" r="4" />
+  <circle class="wd-node" cx="320" cy="220" r="4" />
+  <!-- ESP32 -> MOSFET -->
+  <path class="w w-sig" d="M620 250 H720" />
+  <path class="w w-gnd" d="M620 280 H720" />
+  <!-- Adapter -> MOSFET VIN -->
+  <path class="w w-12v" d="M770 130 V200" />
+  <path class="w w-12g" d="M850 130 V200" />
+  <!-- MOSFET -> pump -->
+  <path class="w w-12v" d="M770 320 V400" />
+  <path class="w w-12g" d="M850 320 V400" />
+
+  <!-- ===== ESP32 ===== -->
+  <g id="wd-esp32" class="wd-part">
+    <rect class="wd-core" x="380" y="120" width="240" height="370" rx="18" />
+    <text class="wd-title" x="500" y="152" text-anchor="middle">ESP32 DevKit</text>
+    <text class="wd-sub" x="500" y="170" text-anchor="middle">D0WD-V3 · COM9</text>
+    <g class="wd-pin">
+      <text x="396" y="194">3V3</text>
+      <text x="396" y="224">GND</text>
+      <text x="396" y="254">GPIO 34 · ADC1_CH6</text>
+      <text x="396" y="364">GPIO 21 · SDA</text>
+      <text x="396" y="394">GPIO 22 · SCL</text>
+      <text x="604" y="254" text-anchor="end">GPIO 26</text>
+      <text x="604" y="284" text-anchor="end">GND</text>
+    </g>
+    <g>
+      <circle class="wd-pin-dot" cx="380" cy="190" r="4.5" />
+      <circle class="wd-pin-dot" cx="380" cy="220" r="4.5" />
+      <circle class="wd-pin-dot" cx="380" cy="250" r="4.5" />
+      <circle class="wd-pin-dot" cx="380" cy="360" r="4.5" />
+      <circle class="wd-pin-dot" cx="380" cy="390" r="4.5" />
+      <circle class="wd-pin-dot" cx="620" cy="250" r="4.5" />
+      <circle class="wd-pin-dot" cx="620" cy="280" r="4.5" />
+    </g>
+    <rect class="wd-tag" x="430" y="440" width="140" height="24" rx="12" />
+    <text class="wd-tag-text" x="500" y="456" text-anchor="middle">MQTT · HTTPS · NVS</text>
+  </g>
+
+  <!-- ===== HW-390 ===== -->
+  <g id="wd-sensor" class="wd-part">
+    <rect class="wd-box" x="40" y="140" width="210" height="140" rx="14" />
+    <text class="wd-title" x="58" y="170">HW-390 v2.0</text>
+    <text class="wd-sub" x="58" y="187">Kapasitif · analog</text>
+    <g class="wd-pin">
+      <text x="234" y="194" text-anchor="end">VCC</text>
+      <text x="234" y="224" text-anchor="end">GND</text>
+      <text x="234" y="254" text-anchor="end">AOUT</text>
+    </g>
+    <circle class="wd-pin-dot" cx="250" cy="190" r="4.5" />
+    <circle class="wd-pin-dot" cx="250" cy="220" r="4.5" />
+    <circle class="wd-pin-dot" cx="250" cy="250" r="4.5" />
+  </g>
+
+  <!-- ===== OLED ===== -->
+  <g id="wd-oled" class="wd-part">
+    <rect class="wd-box" x="40" y="320" width="210" height="160" rx="14" />
+    <text class="wd-title" x="58" y="350">OLED 1.3"</text>
+    <text class="wd-sub" x="58" y="367">SH1106G · I2C 0x3C</text>
+    <g class="wd-pin">
+      <text x="234" y="364" text-anchor="end">SDA</text>
+      <text x="234" y="394" text-anchor="end">SCL</text>
+      <text x="234" y="424" text-anchor="end">VCC</text>
+      <text x="234" y="454" text-anchor="end">GND</text>
+    </g>
+    <circle class="wd-pin-dot" cx="250" cy="360" r="4.5" />
+    <circle class="wd-pin-dot" cx="250" cy="390" r="4.5" />
+    <circle class="wd-pin-dot" cx="250" cy="420" r="4.5" />
+    <circle class="wd-pin-dot" cx="250" cy="450" r="4.5" />
+  </g>
+
+  <!-- ===== Adapter 12V ===== -->
+  <g id="wd-adapter" class="wd-part">
+    <rect class="wd-box" x="720" y="56" width="200" height="74" rx="14" />
+    <text class="wd-title" x="738" y="86">Adaptor 12V DC</text>
+    <text class="wd-sub" x="738" y="104">Catu daya pompa</text>
+    <circle class="wd-pin-dot" cx="770" cy="130" r="4.5" />
+    <circle class="wd-pin-dot" cx="850" cy="130" r="4.5" />
+  </g>
+
+  <!-- ===== MOSFET ===== -->
+  <g id="wd-mosfet" class="wd-part">
+    <rect class="wd-box" x="720" y="200" width="200" height="120" rx="14" />
+    <text class="wd-title" x="836" y="262" text-anchor="middle">MOSFET IRF520</text>
+    <text class="wd-sub" x="836" y="279" text-anchor="middle">Active-HIGH</text>
+    <g class="wd-pin">
+      <text x="736" y="254">SIG</text>
+      <text x="736" y="284">GND</text>
+      <text x="778" y="218">VIN+</text>
+      <text x="858" y="218">VIN-</text>
+      <text x="778" y="314">V+</text>
+      <text x="858" y="314">V-</text>
+    </g>
+    <circle class="wd-pin-dot" cx="720" cy="250" r="4.5" />
+    <circle class="wd-pin-dot" cx="720" cy="280" r="4.5" />
+    <circle class="wd-pin-dot" cx="770" cy="200" r="4.5" />
+    <circle class="wd-pin-dot" cx="850" cy="200" r="4.5" />
+    <circle class="wd-pin-dot" cx="770" cy="320" r="4.5" />
+    <circle class="wd-pin-dot" cx="850" cy="320" r="4.5" />
+  </g>
+
+  <!-- ===== Pump ===== -->
+  <g id="wd-pump" class="wd-part">
+    <rect class="wd-box" x="720" y="400" width="200" height="90" rx="14" />
+    <text class="wd-title" x="738" y="432">Mini Pump 12V</text>
+    <text class="wd-sub" x="738" y="450">DC · beban MOSFET</text>
+    <circle class="wd-pin-dot" cx="770" cy="400" r="4.5" />
+    <circle class="wd-pin-dot" cx="850" cy="400" r="4.5" />
+  </g>
+
+  <!-- Legend -->
+  <g transform="translate(40 516)" class="wd-pin">
+    <path class="w w-vcc" d="M0 0 h22" /><text x="30" y="4">VCC</text>
+    <path class="w w-gnd" d="M80 0 h22" /><text x="110" y="4">GND</text>
+    <path class="w w-sig" d="M160 0 h22" /><text x="190" y="4">Sinyal</text>
+    <path class="w w-sda" d="M262 0 h22" /><text x="292" y="4">SDA</text>
+    <path class="w w-scl" d="M340 0 h22" /><text x="370" y="4">SCL</text>
+    <path class="w w-12v" d="M420 0 h22" /><text x="450" y="4">12V</text>
+  </g>
+</svg>

@@ -1,80 +1,74 @@
-# Panduan Deploy Manual ke Vercel (Dashboard + Multi-User Telegram + Neon Postgres)
+# Smart Irrigation ESP32 di Vercel
 
-Proyek ini sudah dikonfigurasi agar siap di-deploy ke **Vercel** secara manual melalui GitHub + Vercel Dashboard, memakai **Neon Postgres** (Vercel Marketplace) dan **Telegram Webhook** untuk multi-user.
+Dashboard dan API Express dipasang dalam satu proyek Vercel. Gunakan satu database Neon untuk produksi. Untuk pengembangan lokal, gunakan database terpisah dan bot uji agar webhook produksi tetap aktif.
 
-## 1. Push Proyek ke Repository GitHub
+## 1. Periksa paket sebelum push
 
-Pastikan file rahasia (`.env`, `backend/.env`, `esp32_firmware/include/secrets.h`, `esp32_firmware/backup/`) **tidak ikut ter-commit** (sudah masuk `.gitignore`).
+Dari root repositori, jalankan dengan Node.js 22.16 atau lebih baru.
 
 ```powershell
-cd C:\laragon\www\IoT
-git init
-git add .
-git status
-git commit -m "Smart Irrigation ESP32 dashboard, multi-user Telegram, and Vercel config"
-git branch -M main
-git remote add origin https://github.com/<username-github>/<nama-repo>.git
-git push -u origin main
+npm ci
+node --test tests/dashboard.test.js
+npm run build
+git status --short
 ```
 
-## 2. Import Project di Vercel Dashboard
+Build membuat ulang `public/` dari `web_dashboard/`. Pastikan `index.html`, `styles.css`, `app.js`, `station.svg`, dan `wiring.svg` ikut. Versikan kedua SVG di direktori sumber. Periksa perubahan yang akan dipush dengan `git diff --cached --stat`. Jangan masukkan `.env`, `secrets.h`, cadangan firmware, atau berkas tugas pribadi.
 
-1. Buka [Vercel Dashboard](https://vercel.com/new) dan login.
-2. Klik **Add New -> Project**, lalu pilih repository GitHub yang baru kamu push.
-3. Pengaturan build akan otomatis terbaca dari `vercel.json`:
-   - **Framework Preset:** Other
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `public`
-   - **Root Directory:** `./` (root proyek)
-4. Jangan klik Deploy dulu sebelum menambahkan Database & Environment Variables (atau klik Deploy dulu lalu tambahkan env dan redeploy).
+## 2. Siapkan proyek produksi
 
-## 3. Hubungkan Database Neon Postgres (Gratis di Vercel Marketplace)
+Impor repositori di [Vercel](https://vercel.com/new) dari root proyek dengan preset **Other**. Biarkan `vercel.json` mengatur build `npm run build`, keluaran `public`, serta rute `/api/*` dan `/health` ke `api/index.js`. Pilih versi Node.js yang sama dengan pengujian lokal.
 
-Karena MySQL Laragon hanya berjalan di PC lokal, gunakan **Neon Postgres** untuk produksi di Vercel:
+Hubungkan Neon Postgres melalui Marketplace atau gunakan URL koneksi Neon yang sudah ada. Akun database perlu izin membuat tabel dan indeks serta menambahkan kolom. API menyiapkan tujuh tabel saat pertama diakses, termasuk penambahan kolom durasi pompa dan uptime untuk instalasi lama.
 
-1. Di halaman proyek Vercel, buka tab **Storage** (atau **Integrations -> Browse Marketplace**).
-2. Pilih **Neon (Serverless Postgres)** -> klik **Create** -> pilih region terdekat (misalnya **Singapore `sin1`**) -> hubungkan ke proyek kamu.
-3. Vercel otomatis mengisi variabel **`DATABASE_URL`** ke Environment Variables proyek.
-4. Tidak perlu impor SQL manual: saat API pertama kali diakses, `backend/config/database.js` otomatis membuat semua 7 tabel di Neon Postgres (`device_config`, `telemetry_readings`, `irrigation_events`, `pump_sessions`, `telegram_users`, `app_settings`, `device_commands`).
+Di **Settings → Environment Variables**, isi nilai berikut untuk **Production**. Gunakan nilai acak yang berbeda untuk setiap rahasia. Simpan semua rahasia di server dan pada perangkat yang membutuhkannya.
 
-## 4. Isi Environment Variables di Vercel
+| Variabel                      | Isi                                                                                                                                                                 |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                | URL koneksi PostgreSQL dari Neon                                                                                                                                    |
+| `ADMIN_USERNAME`              | Nama login dashboard, bawaan `superadmin`                                                                                                                           |
+| `ADMIN_PASSWORD`              | Kata sandi unik untuk login. Wajib juga saat menjalankan server lokal                                                                                               |
+| `SESSION_SECRET`              | Rahasia acak minimal 32 karakter untuk sesi login                                                                                                                   |
+| `DEVICE_ID`                   | `esp32-irrigation-01` sesuai firmware bawaan                                                                                                                        |
+| `DEVICE_API_KEY`              | Kunci acak yang juga disalin ke ESP32                                                                                                                               |
+| `TELEGRAM_BOT_TOKEN`          | Token bot dari BotFather                                                                                                                                            |
+| `TELEGRAM_SUPERADMIN_CHAT_ID` | ID akun Telegram pribadi pemilik. Saat pertama didaftarkan, akun ini mendapat peran Superadmin                                                                      |
+| `TELEGRAM_WEBHOOK_SECRET`     | Rahasia acak untuk [webhook Telegram](https://core.telegram.org/bots/api#setwebhook). Gunakan 32–64 karakter dari huruf Latin, angka, garis bawah atau tanda hubung |
 
-Buka **Project Settings -> Environment Variables**, lalu tambahkan variabel berikut untuk lingkungan **Production** (dan Preview jika perlu):
+Deploy setelah nilai tersimpan. Redeploy setiap kali nilai produksi diganti. Gunakan domain produksi HTTPS yang stabil. ESP32 dan Telegram perlu bisa menjangkau endpoint masing-masing tanpa login Vercel. Jangan arahkan perangkat atau webhook produksi ke deployment pratinjau.
 
-| Nama Variabel | Contoh / Keterangan |
-| :--- | :--- |
-| `DATABASE_URL` | Otomatis terisi dari Neon Postgres Marketplace |
-| `ADMIN_USERNAME` | `superadmin` (username login Dashboard Admin) |
-| `ADMIN_PASSWORD` | Password kuat milik kamu untuk masuk Superadmin |
-| `SESSION_SECRET` | String acak minimal 32 karakter untuk tanda tangan cookie |
-| `DEVICE_API_KEY` | Kunci rahasia bebas (misalnya 24 karakter) agar hanya ESP32 kamu yang bisa POST ke `/api/ingest` |
-| `TELEGRAM_BOT_TOKEN` | Token Bot Telegram dari `@BotFather` |
-| `TELEGRAM_SUPERADMIN_CHAT_ID` | Telegram Chat ID milik kamu (otomatis terdaftar sebagai `superadmin`) |
-| `TELEGRAM_WEBHOOK_SECRET` | String acak bebas untuk keamanan webhook Telegram |
-| `DEVICE_ID` | `esp32-irrigation-01` |
+## 3. Periksa dashboard dan daftarkan bot
 
-Setelah semua variabel tersimpan, buka tab **Deployments** -> klik titik tiga pada deployment terakhir -> klik **Redeploy**.
+1. Buka `https://<domain-produksi>/health`. Pastikan `runtime` bernilai `vercel` dan `status` bernilai `ok`. Cek juga `/api/status` untuk memastikan `database_connected` bernilai `true`. Status menunggu ESP32 wajar sebelum perangkat tersambung.
+2. Klik **Masuk** dan gunakan akun dashboard. Sesi berlaku 24 jam. Pengunjung tetap bisa memantau. Kendali pompa, penyimpanan kalibrasi dan pengelolaan pengguna memerlukan login.
+3. Di **Telegram → Pasang Webhook**, periksa alamat tujuan `https://<domain-produksi>/api/telegram/webhook` sebelum konfirmasi. Pasang ulang setelah mengubah domain, token atau rahasia webhook. Satu bot memakai satu webhook aktif.
+4. Kirim `/start` dalam chat pribadi dengan bot dari akun pemilik, lalu dari akun kedua. Pesan pertama mencatat User ID pengirim. Membuka profil bot saja belum menghasilkan pesan. Pengiriman ulang memperbarui profil tanpa menggandakan akun atau mengubah perannya.
+5. Bawaan untuk pengguna baru adalah **Menunggu**. Setujui sebagai **Viewer** untuk `/status` dan notifikasi atau pilih **Operator** untuk kendali pompa. Sakelar **Setujui otomatis sebagai Viewer** berlaku untuk pendaftar berikutnya. Perintah kendali hanya diproses dalam chat pribadi.
+6. Untuk menambahkan beberapa anggota secara manual, masukkan setiap ID pribadi di **Tambah pengguna**. Minta masing-masing anggota mengirim `/start` agar bot dapat mengirim pesan. Gunakan **Blokir** untuk menolak akses seterusnya. Akun yang dihapus dapat mendaftar lagi.
 
-## 5. Aktifkan Multi-User Bot Telegram (Webhook 1 Klik)
+## 4. Sambungkan ESP32 sekali
 
-1. Buka URL Vercel kamu, misalnya `https://smart-irrigation-kamu.vercel.app`.
-2. Klik **Masuk Superadmin** di pojok kanan atas dan login dengan `ADMIN_USERNAME` & `ADMIN_PASSWORD`.
-3. Buka tab **Telegram**, lalu klik tombol **Pasang Webhook**.
-   - Backend otomatis mendaftarkan `https://smart-irrigation-kamu.vercel.app/api/telegram/webhook` ke Telegram Bot API.
-4. Pilih kebijakan pendaftaran:
-   - Aktifkan sakelar **Auto-Approve /start sebagai Viewer** jika ingin semua orang yang klik `/start` langsung bisa memantau (`/status` & terima notif) tanpa tambah ID manual.
-   - Matikan sakelar tersebut jika ingin setiap pendaftar baru masuk daftar **PENDING** dulu untuk disetujui Superadmin di dashboard (bisa dijadikan **Viewer**, **Operator**, atau **Blokir**).
+Gunakan `esp32_firmware/include/secrets.example.h` sebagai acuan untuk `esp32_firmware/include/secrets.h` lokal. Pertahankan konfigurasi Wi-Fi dan kalibrasi yang sudah dipakai. Sesuaikan dua nilai berikut jika belum cocok.
 
-## 6. Hubungkan ESP32 Fisik ke URL Vercel Kamu
+```cpp
+#define CLOUD_API_URL "https://<domain-produksi>/api/ingest"
+#define DEVICE_API_KEY "<nilai-yang-sama-dengan-DEVICE_API_KEY-di-vercel>"
+```
 
-1. Buka [esp32_firmware/include/secrets.h](file:///c:/laragon/www/IoT/esp32_firmware/include/secrets.h) dan isi dua baris di bagian bawah:
-   ```cpp
-   #define CLOUD_API_URL "https://smart-irrigation-kamu.vercel.app/api/ingest"
-   #define DEVICE_API_KEY "kunci_sama_persis_dengan_env_vercel"
-   ```
-2. Upload ulang firmware ke ESP32 di `COM9`:
-   ```powershell
-   cd C:\laragon\www\IoT\esp32_firmware
-   & "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32_hardware --target upload
-   ```
-3. ESP32 akan mengirim telemetri ke Vercel tiap 5 detik (sambil tetap mengirim ke ThingSpeak tiap 20 detik), OLED menampilkan indikator `CL`, dan perintah pompa/kalibrasi dari Dashboard Vercel maupun Bot Telegram multi-user langsung dieksekusi oleh ESP32.
+Jika nilai berubah, unggah ulang firmware dengan perangkat yang sesuai terhubung melalui USB.
+
+```powershell
+Set-Location esp32_firmware
+& "$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -e esp32_hardware --target upload
+```
+
+Setelah konfigurasi tersimpan, cukup beri daya pada ESP32 dalam jangkauan Wi-Fi. Firmware mengirim telemetri sekitar setiap lima detik. Vercel mengambil data secara berkala, sedangkan server lokal mendukung streaming. Perintah cloud dikirim bersama respons ingest berikutnya. Pastikan waktu pembaruan, ADC, dan nilai kelembapan berubah di dashboard dan periksa `/status` dari Telegram. Tidak perlu menyalakan pompa untuk pengujian koneksi.
+
+Perintah antrean untuk menyalakan pompa, mengaktifkan override atau membuka kunci pengaman kedaluwarsa setelah 60 detik. Jika ESP32 lama terputus, cek kondisi perangkat sebelum mengirim perintah lagi.
+
+## Diagnosis cepat
+
+- **Login ditolak** — periksa kredensial dan panjang `SESSION_SECRET`, lalu redeploy. Untuk lokal, isi `backend/.env` berdasarkan `backend/.env.example` dan buka `http://localhost:3001` setelah `npm start`.
+- **Bot tidak merespons** — periksa domain produksi, token, rahasia dan status webhook. Hentikan polling lain untuk bot yang sama.
+- **Data tertunda** — periksa koneksi Wi-Fi, URL ingest dan kecocokan kunci perangkat. Setelah 30 detik tanpa data baru, animasi aliran berhenti dan dashboard menandai data terakhir sebagai tertunda.
+- **Database putus** — periksa `DATABASE_URL`, koneksi Neon dan izin skema. Tes lokal memakai database sementara dan simulasi Telegram. Periksa kembali layanan nyata setelah deploy.

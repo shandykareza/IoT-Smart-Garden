@@ -33,16 +33,22 @@ class IrrigationService {
 
   async getLatestTelemetryPersisted(deviceId = DEFAULT_DEVICE_ID) {
     const mem = this.getLatestTelemetry();
-    if (mem && !mem.is_stale) return mem;
+    if (
+      !process.env.VERCEL &&
+      mem &&
+      !mem.is_stale &&
+      mem.device_id === deviceId
+    )
+      return mem;
 
     const [rows] = await db.query(
       `SELECT device_id, moisture_pct, adc_raw, soil_status, pump_on, mode,
-              safety_locked, override_active, recorded_at
+              safety_locked, override_active, recorded_at${db.isPostgres ? ", pump_run_sec, uptime_sec" : ""}
        FROM telemetry_readings
        WHERE device_id = ?
        ORDER BY recorded_at DESC, id DESC
        LIMIT 1`,
-      [deviceId]
+      [deviceId],
     );
     if (rows.length === 0) return mem;
 
@@ -61,7 +67,8 @@ class IrrigationService {
       adc_dry: Number(cfg.adc_dry),
       adc_wet: Number(cfg.adc_wet),
       max_pump_sec: Number(cfg.max_pump_sec),
-      pump_run_sec: mem ? mem.pump_run_sec : 0,
+      pump_run_sec: db.isPostgres ? r.pump_run_sec : mem?.pump_run_sec,
+      uptime_sec: db.isPostgres ? r.uptime_sec : mem?.uptime_sec,
       safety_locked: Boolean(r.safety_locked),
       override_active: Boolean(r.override_active),
       received_at: new Date(ts).toISOString(),
@@ -70,14 +77,14 @@ class IrrigationService {
   }
 
   async loadPreviousState(deviceId) {
-    if (this.prevState) return this.prevState;
+    if (!process.env.VERCEL && this.prevState) return this.prevState;
     const [rows] = await db.query(
       `SELECT moisture_pct, adc_raw, soil_status, pump_on, mode, safety_locked, override_active
        FROM telemetry_readings
        WHERE device_id = ?
        ORDER BY recorded_at DESC, id DESC
        LIMIT 1`,
-      [deviceId]
+      [deviceId],
     );
     if (rows.length === 0) return null;
     const r = rows[0];
@@ -93,10 +100,21 @@ class IrrigationService {
   }
 
   async processTelemetry(payload) {
-    const deviceId = String(payload.device_id || DEFAULT_DEVICE_ID).slice(0, 64);
-    const moisturePct = Math.max(0, Math.min(100, Math.round(Number(payload.moisture_pct) || 0)));
-    const adcRaw = Math.max(0, Math.min(4095, Math.round(Number(payload.adc_raw) || 0)));
-    const soilStatus = ["KERING", "OPTIMAL", "BASAH"].includes(payload.soil_status)
+    const deviceId = String(payload.device_id || DEFAULT_DEVICE_ID).slice(
+      0,
+      64,
+    );
+    const moisturePct = Math.max(
+      0,
+      Math.min(100, Math.round(Number(payload.moisture_pct) || 0)),
+    );
+    const adcRaw = Math.max(
+      0,
+      Math.min(4095, Math.round(Number(payload.adc_raw) || 0)),
+    );
+    const soilStatus = ["KERING", "OPTIMAL", "BASAH"].includes(
+      payload.soil_status,
+    )
       ? payload.soil_status
       : "OPTIMAL";
     const pumpOn = Boolean(payload.pump_on);
@@ -122,7 +140,9 @@ class IrrigationService {
       uptime_sec: Number(payload.uptime_sec ?? 0),
     };
 
-    const prev = await this.loadPreviousState(deviceId).catch(() => this.prevState);
+    const prev = await this.loadPreviousState(deviceId).catch(
+      () => this.prevState,
+    );
     this.latestTelemetry = normalized;
     this.lastTelemetryAt = Date.now();
     this.prevState = normalized;
@@ -149,8 +169,8 @@ class IrrigationService {
       if (shouldPersistReading) {
         await db.query(
           `INSERT INTO telemetry_readings
-            (device_id, moisture_pct, adc_raw, soil_status, pump_on, mode, safety_locked, override_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            (device_id, moisture_pct, adc_raw, soil_status, pump_on, mode, safety_locked, override_active${db.isPostgres ? ", pump_run_sec, uptime_sec" : ""})
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?${db.isPostgres ? ", ?, ?" : ""})`,
           [
             deviceId,
             moisturePct,
@@ -160,7 +180,10 @@ class IrrigationService {
             mode,
             safetyLocked ? 1 : 0,
             overrideActive ? 1 : 0,
-          ]
+            ...(db.isPostgres
+              ? [normalized.pump_run_sec, normalized.uptime_sec]
+              : []),
+          ],
         );
         this.lastPersistedAt = now;
         this.lastPersistedMoisture = moisturePct;
@@ -173,10 +196,10 @@ class IrrigationService {
             "SAFETY_CUTOFF",
             moisturePct,
             adcRaw,
-            `Kunci pengaman pompa aktif pada kelembaban ${moisturePct}%.`
+            `Kunci pengaman pompa aktif pada kelembaban ${moisturePct}%.`,
           );
           await telegramService.broadcastAlert(
-            `PERINGATAN Smart Irrigation: Kunci pengaman pompa aktif (${moisturePct}%, ADC ${adcRaw}).`
+            `PERINGATAN Smart Irrigation: Kunci pengaman pompa aktif (${moisturePct}%, ADC ${adcRaw}).`,
           );
         } else if (pumpOn) {
           emittedEvent = await this.logEvent(
@@ -184,11 +207,11 @@ class IrrigationService {
             "PUMP_ON",
             moisturePct,
             adcRaw,
-            `Pompa 12V aktif (${mode}) pada kelembaban ${moisturePct}%.`
+            `Pompa 12V aktif (${mode}) pada kelembaban ${moisturePct}%.`,
           );
           await this.startPumpSession(deviceId, mode, moisturePct);
           await telegramService.broadcastAlert(
-            `Smart Irrigation: Pompa 12V NYALA (${mode}). Kelembaban ${moisturePct}% (ADC ${adcRaw}).`
+            `Smart Irrigation: Pompa 12V NYALA (${mode}). Kelembaban ${moisturePct}% (ADC ${adcRaw}).`,
           );
         }
       } else {
@@ -198,11 +221,11 @@ class IrrigationService {
             "SAFETY_CUTOFF",
             moisturePct,
             adcRaw,
-            `Pompa dimatikan otomatis setelah mencapai batas aman ${normalized.max_pump_sec} detik.`
+            `Pompa dimatikan otomatis setelah mencapai batas aman ${normalized.max_pump_sec} detik.`,
           );
           await this.endPumpSession(deviceId, moisturePct);
           await telegramService.broadcastAlert(
-            `PERINGATAN Smart Irrigation: Pompa 12V dihentikan otomatis (${normalized.max_pump_sec} dtk). Kelembaban ${moisturePct}%. Cek air tandon lalu ketik /reset.`
+            `PERINGATAN Smart Irrigation: Pompa 12V dihentikan otomatis (${normalized.max_pump_sec} dtk). Kelembaban ${moisturePct}%. Cek air tandon lalu ketik /reset.`,
           );
         } else if (!prev.pump_on && pumpOn) {
           emittedEvent = await this.logEvent(
@@ -210,11 +233,11 @@ class IrrigationService {
             "PUMP_ON",
             moisturePct,
             adcRaw,
-            `Pompa 12V aktif (${mode}) pada kelembaban ${moisturePct}%.`
+            `Pompa 12V aktif (${mode}) pada kelembaban ${moisturePct}%.`,
           );
           await this.startPumpSession(deviceId, mode, moisturePct);
           await telegramService.broadcastAlert(
-            `Smart Irrigation: Pompa 12V NYALA (${mode}). Kelembaban ${moisturePct}% (ADC ${adcRaw}).`
+            `Smart Irrigation: Pompa 12V NYALA (${mode}). Kelembaban ${moisturePct}% (ADC ${adcRaw}).`,
           );
         } else if (prev.pump_on && !pumpOn) {
           emittedEvent = await this.logEvent(
@@ -222,11 +245,11 @@ class IrrigationService {
             "PUMP_OFF",
             moisturePct,
             adcRaw,
-            `Pompa 12V berhenti pada kelembaban ${moisturePct}%.`
+            `Pompa 12V berhenti pada kelembaban ${moisturePct}%.`,
           );
           const durationSec = await this.endPumpSession(deviceId, moisturePct);
           await telegramService.broadcastAlert(
-            `Smart Irrigation: Pompa 12V MATI. Kelembaban ${moisturePct}%${durationSec !== null ? `, durasi ${durationSec} detik` : ""}.`
+            `Smart Irrigation: Pompa 12V MATI. Kelembaban ${moisturePct}%${durationSec !== null ? `, durasi ${durationSec} detik` : ""}.`,
           );
         }
 
@@ -236,12 +259,13 @@ class IrrigationService {
             "MODE_CHANGE",
             moisturePct,
             adcRaw,
-            `Mode kontrol berubah dari ${prev.mode} ke ${mode}.`
+            `Mode kontrol berubah dari ${prev.mode} ke ${mode}.`,
           );
         }
       }
     } catch (err) {
       console.error("[DB] Telemetry persistence error:", err.message);
+      if (process.env.VERCEL) throw err;
     }
 
     return { telemetry: this.getLatestTelemetry(), event: emittedEvent };
@@ -253,7 +277,7 @@ class IrrigationService {
         `INSERT INTO irrigation_events (device_id, event_type, moisture_pct, adc_raw, detail)
          VALUES (?, ?, ?, ?, ?)
          RETURNING id, created_at`,
-        [deviceId, eventType, moisturePct, adcRaw, detail]
+        [deviceId, eventType, moisturePct, adcRaw, detail],
       );
       return {
         id: rows[0].id,
@@ -269,7 +293,7 @@ class IrrigationService {
     const [result] = await db.query(
       `INSERT INTO irrigation_events (device_id, event_type, moisture_pct, adc_raw, detail)
        VALUES (?, ?, ?, ?, ?)`,
-      [deviceId, eventType, moisturePct, adcRaw, detail]
+      [deviceId, eventType, moisturePct, adcRaw, detail],
     );
     return {
       id: result.insertId,
@@ -286,7 +310,7 @@ class IrrigationService {
     await db.query(
       `INSERT INTO pump_sessions (device_id, trigger_mode, start_moisture, started_at)
        VALUES (?, ?, ?, CURRENT_TIMESTAMP)`,
-      [deviceId, mode, startMoisture]
+      [deviceId, mode, startMoisture],
     );
   }
 
@@ -295,66 +319,93 @@ class IrrigationService {
       `SELECT id, started_at FROM pump_sessions
        WHERE device_id = ? AND ended_at IS NULL
        ORDER BY started_at DESC LIMIT 1`,
-      [deviceId]
+      [deviceId],
     );
     if (rows.length === 0) return null;
 
     const sessionId = rows[0].id;
     const durationSec = Math.max(
       0,
-      Math.round((Date.now() - new Date(rows[0].started_at).getTime()) / 1000)
+      Math.round((Date.now() - new Date(rows[0].started_at).getTime()) / 1000),
     );
     await db.query(
       `UPDATE pump_sessions
        SET end_moisture = ?, ended_at = CURRENT_TIMESTAMP, duration_seconds = ?
        WHERE id = ?`,
-      [endMoisture, durationSec, sessionId]
+      [endMoisture, durationSec, sessionId],
     );
     return durationSec;
   }
 
-  async enqueueCommand(payloadObj, source = "dashboard", deviceId = DEFAULT_DEVICE_ID) {
+  async enqueueCommand(
+    payloadObj,
+    source = "dashboard",
+    deviceId = DEFAULT_DEVICE_ID,
+  ) {
     await db.query(
       `INSERT INTO device_commands (device_id, payload_json, source, status)
        VALUES (?, ?, ?, 'pending')`,
-      [deviceId, JSON.stringify(payloadObj), source]
+      [deviceId, JSON.stringify(payloadObj), source],
     );
   }
 
   async popPendingCommands(deviceId = DEFAULT_DEVICE_ID) {
-    const [rows] = await db.query(
-      `SELECT id, payload_json FROM device_commands
-       WHERE device_id = ? AND status = 'pending'
-       ORDER BY id ASC LIMIT 10`,
-      [deviceId]
-    );
-    if (rows.length === 0) return {};
+    // On Vercel, claim rows and return the payloads in one database statement.
+    // A concurrent ESP32 retry cannot claim the same pending command twice.
+    const selectIds = `SELECT id FROM device_commands
+      WHERE device_id = ? AND status = 'pending' ORDER BY id LIMIT 10`;
+    const sql = db.isPostgres
+      ? `UPDATE device_commands SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP
+          WHERE status = 'pending' AND id IN (${selectIds})
+          RETURNING id, payload_json, created_at`
+      : `SELECT id, payload_json, created_at FROM device_commands
+          WHERE device_id = ? AND status = 'pending' ORDER BY id LIMIT 10`;
+    const [rows] = await db.query(sql, [deviceId]);
+    if (!rows.length) return {};
 
+    // RETURNING does not guarantee order. Later commands override earlier values.
+    rows.sort((a, b) => Number(a.id) - Number(b.id));
     const merged = {};
-    const ids = [];
+    const expired = [];
     for (const row of rows) {
-      ids.push(row.id);
       try {
-        Object.assign(merged, JSON.parse(row.payload_json));
+        const command = JSON.parse(row.payload_json);
+        const age = Date.now() - new Date(row.created_at).getTime();
+        if (
+          age > 60000 &&
+          (command.pump_on || command.override_active || command.reset_safety)
+        ) {
+          expired.push(row.id);
+          continue;
+        }
+        Object.assign(merged, command);
       } catch {
-        // Ignore malformed queued command.
+        expired.push(row.id);
       }
     }
 
-    const placeholders = ids.map(() => "?").join(", ");
-    await db.query(
-      `UPDATE device_commands
-       SET status = 'delivered', delivered_at = CURRENT_TIMESTAMP
-       WHERE id IN (${placeholders})`,
-      ids
-    );
+    if (!db.isPostgres) {
+      const ids = rows.map((row) => row.id);
+      await db.query(
+        `UPDATE device_commands SET status='delivered', delivered_at=CURRENT_TIMESTAMP
+        WHERE id IN (${ids.map(() => "?").join(", ")})`,
+        ids,
+      );
+    }
+    if (expired.length) {
+      await db.query(
+        `UPDATE device_commands SET status='expired', delivered_at=NULL
+        WHERE id IN (${expired.map(() => "?").join(", ")})`,
+        expired,
+      );
+    }
     return merged;
   }
 
   async getConfig(deviceId = DEFAULT_DEVICE_ID) {
     const [rows] = await db.query(
       "SELECT * FROM device_config WHERE device_id = ? LIMIT 1",
-      [deviceId]
+      [deviceId],
     );
     if (rows.length > 0) return rows[0];
 
@@ -366,7 +417,7 @@ class IrrigationService {
     await db.query(sql, [deviceId]);
     const [created] = await db.query(
       "SELECT * FROM device_config WHERE device_id = ? LIMIT 1",
-      [deviceId]
+      [deviceId],
     );
     return created[0];
   }
@@ -411,7 +462,7 @@ class IrrigationService {
       "CONFIG_UPDATE",
       this.latestTelemetry ? this.latestTelemetry.moisture_pct : null,
       this.latestTelemetry ? this.latestTelemetry.adc_raw : null,
-      detail
+      detail,
     );
 
     return this.getConfig(deviceId);
@@ -433,7 +484,7 @@ class IrrigationService {
               COALESCE(SUM(duration_seconds), 0) AS pump_seconds_today
        FROM pump_sessions
        WHERE device_id = ? AND ${todayFilterStarted}`,
-      [deviceId]
+      [deviceId],
     );
 
     const [readingRows] = await db.query(
@@ -441,14 +492,14 @@ class IrrigationService {
               ROUND(AVG(moisture_pct)) AS avg_moisture_today
        FROM telemetry_readings
        WHERE device_id = ? AND ${todayFilterRecorded}`,
-      [deviceId]
+      [deviceId],
     );
 
     const [cutoffRows] = await db.query(
       `SELECT COUNT(*) AS safety_cutoffs_today
        FROM irrigation_events
        WHERE device_id = ? AND event_type = 'SAFETY_CUTOFF' AND ${todayFilterCreated}`,
-      [deviceId]
+      [deviceId],
     );
 
     const cycleRow = cycleRows[0] || {};
@@ -460,7 +511,8 @@ class IrrigationService {
       pump_seconds_today: Number(cycleRow.pump_seconds_today || 0),
       readings_today: Number(readingRow.readings_today || 0),
       avg_moisture_today:
-        readingRow.avg_moisture_today !== null && readingRow.avg_moisture_today !== undefined
+        readingRow.avg_moisture_today !== null &&
+        readingRow.avg_moisture_today !== undefined
           ? Number(readingRow.avg_moisture_today)
           : null,
       safety_cutoffs_today: Number(cutoffRow.safety_cutoffs_today || 0),
@@ -475,7 +527,7 @@ class IrrigationService {
        WHERE device_id = ?
        ORDER BY recorded_at DESC, id DESC
        LIMIT ?`,
-      [deviceId, safeLimit]
+      [deviceId, safeLimit],
     );
     return rows.reverse();
   }
@@ -486,7 +538,8 @@ class IrrigationService {
     if (category === "pump") {
       filterSql = "AND event_type IN ('PUMP_ON', 'PUMP_OFF', 'SAFETY_CUTOFF')";
     } else if (category === "system") {
-      filterSql = "AND event_type IN ('MODE_CHANGE', 'CONFIG_UPDATE', 'OVERRIDE_SET')";
+      filterSql =
+        "AND event_type IN ('MODE_CHANGE', 'CONFIG_UPDATE', 'OVERRIDE_SET')";
     }
 
     const [rows] = await db.query(
@@ -495,7 +548,7 @@ class IrrigationService {
        WHERE device_id = ? ${filterSql}
        ORDER BY created_at DESC, id DESC
        LIMIT ?`,
-      [deviceId, safeLimit]
+      [deviceId, safeLimit],
     );
     return rows;
   }
@@ -507,7 +560,7 @@ class IrrigationService {
        WHERE device_id = ?
        GROUP BY event_type
        ORDER BY total DESC`,
-      [deviceId]
+      [deviceId],
     );
     const grandTotal = rows.reduce((acc, r) => acc + Number(r.total), 0);
     return rows.map((r) => {
@@ -515,7 +568,8 @@ class IrrigationService {
       return {
         event_type: r.event_type,
         count,
-        share: grandTotal > 0 ? Math.round((count / grandTotal) * 1000) / 10 : 0,
+        share:
+          grandTotal > 0 ? Math.round((count / grandTotal) * 1000) / 10 : 0,
       };
     });
   }
@@ -529,7 +583,7 @@ class IrrigationService {
        WHERE device_id = ?
        ORDER BY started_at DESC
        LIMIT ?`,
-      [deviceId, safeLimit]
+      [deviceId, safeLimit],
     );
     return rows;
   }
@@ -547,7 +601,7 @@ class IrrigationService {
     }
 
     const [previewRows] = await db.query(
-      `SELECT * FROM ${tableName} ORDER BY ${orderCol} DESC LIMIT 10`
+      `SELECT * FROM ${tableName} ORDER BY ${orderCol} DESC LIMIT 10`,
     );
 
     return {

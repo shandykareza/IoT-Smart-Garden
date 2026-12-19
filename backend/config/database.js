@@ -80,6 +80,9 @@ async function ensureSchema() {
             override_active SMALLINT NOT NULL DEFAULT 0,
             recorded_at TIMESTAMPTZ DEFAULT NOW()
           )`,
+          `ALTER TABLE telemetry_readings
+            ADD COLUMN IF NOT EXISTS pump_run_sec INT,
+            ADD COLUMN IF NOT EXISTS uptime_sec INT`,
           `CREATE INDEX IF NOT EXISTS idx_readings_device_time ON telemetry_readings (device_id, recorded_at DESC)`,
           `CREATE TABLE IF NOT EXISTS irrigation_events (
             id BIGSERIAL PRIMARY KEY,
